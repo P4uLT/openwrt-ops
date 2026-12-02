@@ -46,4 +46,5 @@ An installed `openwrt-ops` binary can also check a manifest directly with
 The validator checks manifest structure and the first target's rules. It
 doesn't confirm release or package availability, image compatibility, or
 hardware behavior. It doesn't submit builds, flash devices, audit backups,
-or contact a router.
+or contact a router. See the [roadmap](docs/roadmap.md) for work that still
+needs implementation or qualification.

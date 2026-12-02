@@ -11,6 +11,5 @@
 *.tar.gz
 
 # Local planning and agent files
-/docs/superpowers/specs/
-/docs/superpowers/plans/
+/docs/superpowers/
 CLAUDE.local.md

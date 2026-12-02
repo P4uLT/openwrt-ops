@@ -3,6 +3,19 @@
 Read [project scope](README.md#scope) before making changes. Use `homelab-ops`
 as an engineering reference only. Do not copy its infrastructure.
 
+## Follow the roadmap workflow
+
+- Read `docs/roadmap.md` before proposing work. Start with the first open
+  workstream unless the owner requests another one.
+- Read `docs/superpowers/STATE.md` first when it exists. That ignored local
+  file records the active workstream, its phase, the spec and plan paths, and
+  the next action. If it is absent, draft it from `docs/roadmap.md`.
+- Run each workstream as: local design spec under `docs/superpowers/specs/`,
+  owner approval, implementation plan under `docs/superpowers/plans/`, then
+  one short PR per plan slice. Keep specs, plans, and state out of Git.
+- Update `STATE.md` at every phase transition. Mark roadmap items complete
+  only after recorded verification, never from mock tests alone.
+
 ## Work in small changes
 
 - Start each change from `main` after its prerequisites merge. Keep behavior,

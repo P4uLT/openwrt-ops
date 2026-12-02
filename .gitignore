@@ -1,0 +1,15 @@
+# Local configuration, credentials, and backup inputs
+/private/
+/backups/
+/artifacts/
+.age.key.txt*
+.env
+.env.*
+*.key
+*.pem
+*.tar.gz
+
+# Local planning and agent files
+/docs/superpowers/specs/
+/docs/superpowers/plans/
+CLAUDE.local.md

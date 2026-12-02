@@ -15,7 +15,35 @@ and planning recovery for upstream OpenWrt routers.
   OpenWrt configuration backup. Custom recovery tools and deployment details
   stay outside Git.
 
+## Install
+
+Review `mise.toml`, then run `mise install` from the repository root to install
+the pinned Go and Task versions. The first install may need network access.
+
+## Quickstart
+
+After setup, run the checks without downloading tools or modules:
+
+```sh
+MISE_OFFLINE=1 mise exec -- task verify
+```
+
+This checks Go formatting, runs `go vet` and the unit tests, and validates
+`firmware/argon.json`. A successful validation reports that the manifest
+matches the local contract.
+
+To run just the candidate check:
+
+```sh
+MISE_OFFLINE=1 mise exec -- task firmware:validate
+```
+
+An installed `openwrt-ops` binary can also check a manifest directly with
+`openwrt-ops validate firmware/argon.json`.
+
 ## Status
 
-This foundation contains project conventions and privacy rules. It doesn't
-install tools, build or flash firmware, audit backups, or contact a router.
+The validator checks manifest structure and the first target's rules. It
+doesn't confirm release or package availability, image compatibility, or
+hardware behavior. It doesn't submit builds, flash devices, audit backups,
+or contact a router.

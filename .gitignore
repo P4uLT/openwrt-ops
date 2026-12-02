@@ -2,6 +2,7 @@
 /private/
 /backups/
 /artifacts/
+/build/
 .age.key.txt*
 .env
 .env.*

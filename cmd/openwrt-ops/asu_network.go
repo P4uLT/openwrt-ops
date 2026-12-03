@@ -16,6 +16,7 @@ import (
 const (
 	statusFailure = "error: cannot check ASU build\n"
 	fetchFailure  = "error: cannot fetch ASU image\n"
+	submitFailure = "error: cannot submit ASU request\n"
 )
 
 // asuNetwork is the set of ASU network operations the CLI can invoke.
@@ -24,6 +25,7 @@ const (
 type asuNetwork interface {
 	Status(ctx context.Context, id string) (asuclient.BuildStatus, error)
 	Fetch(ctx context.Context, id, destination string) (imageverify.Result, error)
+	Submit(ctx context.Context, requestPath, approvedSHA256 string) (string, error)
 }
 
 // newASUStatusCmd checks one build by identifier with a single GET. It
@@ -135,5 +137,59 @@ func newASUFetchCmd(net asuNetwork) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringP("output", "o", "", "verified image output path (required, never replaced)")
+	return cmd
+}
+
+// newASUSubmitCmd sends one approved request in a single explicit POST.
+// It requires the operator's exact approved digest, never retries, and
+// reports a lost response as an unknown outcome rather than permission
+// to resend.
+func newASUSubmitCmd(net asuNetwork) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "submit <request.json> --sha256 <approved-sha256>",
+		Short: "Send one approved ASU build request in a single POST",
+		Long: "Send one prepared ASU build request to the public build\n" +
+			"service with a single POST and print the returned build\n" +
+			"identifier. The request must be a regular local file in the\n" +
+			"exact nine-field prepared form, and --sha256 must match the\n" +
+			"SHA-256 of the bytes actually sent; the flag is required so the\n" +
+			"send is a deliberate, owner-approved act. The service is\n" +
+			"shared: submitted requests and their builds may be publicly\n" +
+			"observable. Nothing is retried, polled, or resent\n" +
+			"automatically. If the response is lost, the outcome is\n" +
+			"reported as unknown: the service may still have accepted the\n" +
+			"request, and resending needs a new explicit approval.",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) != 1 || args[0] == "" {
+				return usageError{errors.New("submit takes exactly one request path")}
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			approved, err := cmd.Flags().GetString("sha256")
+			if err != nil {
+				return err
+			}
+			if !asuclient.ValidSHA256(approved) {
+				return usageError{errors.New("--sha256 must be a 64-digit hexadecimal SHA-256")}
+			}
+			id, err := net.Submit(cmd.Context(), args[0], approved)
+			if err != nil {
+				stderr := cmd.ErrOrStderr()
+				switch {
+				case errors.Is(err, context.Canceled):
+					io.WriteString(stderr, "error: canceled\n")
+				case errors.Is(err, asuclient.ErrOutcomeUnknown):
+					io.WriteString(stderr, "error: submit outcome is unknown; the service may have accepted the request\n")
+				default:
+					io.WriteString(stderr, submitFailure)
+				}
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "Build ID: %s\n", id)
+			return nil
+		},
+	}
+	cmd.Flags().String("sha256", "", "approved 64-digit hex SHA-256 of the exact request bytes (required)")
 	return cmd
 }

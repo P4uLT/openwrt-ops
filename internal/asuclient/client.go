@@ -7,6 +7,7 @@
 package asuclient
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -104,6 +105,25 @@ func (c *Client) doGet(ctx context.Context, path string) (*http.Response, error)
 		// Keep the cause chain intact so context cancellation and
 		// deadlines stay recognizable to callers.
 		return nil, fmt.Errorf("%w: %w", ErrStatus, err)
+	}
+	return response, nil
+}
+
+// post performs exactly one POST of the given bytes against the fixed
+// origin under the metadata budget. Redirects are refused like every
+// other request; the caller classifies the response.
+func (c *Client) post(ctx context.Context, path string, body []byte) (*http.Response, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.metadata)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.origin+path, bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrSubmit, err)
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json")
+	response, err := c.http.Do(request)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrSubmit, err)
 	}
 	return response, nil
 }

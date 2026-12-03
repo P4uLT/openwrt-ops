@@ -21,6 +21,8 @@ type fakeASUNetwork struct {
 	status      func(ctx context.Context, id string) (asuclient.BuildStatus, error)
 	fetchCalls  int
 	fetch       func(ctx context.Context, id, destination string) (imageverify.Result, error)
+	submitCalls int
+	submit      func(ctx context.Context, requestPath, approvedSHA256 string) (string, error)
 }
 
 func (f *fakeASUNetwork) Status(ctx context.Context, id string) (asuclient.BuildStatus, error) {
@@ -31,6 +33,11 @@ func (f *fakeASUNetwork) Status(ctx context.Context, id string) (asuclient.Build
 func (f *fakeASUNetwork) Fetch(ctx context.Context, id, destination string) (imageverify.Result, error) {
 	f.fetchCalls++
 	return f.fetch(ctx, id, destination)
+}
+
+func (f *fakeASUNetwork) Submit(ctx context.Context, requestPath, approvedSHA256 string) (string, error) {
+	f.submitCalls++
+	return f.submit(ctx, requestPath, approvedSHA256)
 }
 
 // panicLoad and panicAudit fail loudly: network command tests must not
@@ -307,5 +314,116 @@ func TestASUFetchCLI(t *testing.T) {
 			t.Fatalf("exit=%d", code)
 		}
 		assertHelp(t, stdout.String(), stderr.String(), "fetch")
+	})
+}
+
+func TestASUSubmitCLI(t *testing.T) {
+	const id = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	const sha = "1111111111111111111111111111111111111111111111111111111111111111"
+
+	newFake := func(submit func(context.Context, string, string) (string, error)) *fakeASUNetwork {
+		return &fakeASUNetwork{submit: submit}
+	}
+
+	t.Run("success prints only the build id", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		net := newFake(func(context.Context, string, string) (string, error) {
+			return id, nil
+		})
+		code := runNetworkCLI(&stdout, &stderr, net, []string{"asu", "submit", "request.json", "--sha256", sha})
+		if code != 0 || stderr.Len() != 0 {
+			t.Fatalf("exit=%d stderr=%q", code, stderr.String())
+		}
+		if out := stdout.String(); out != "Build ID: "+id+"\n" {
+			t.Fatalf("stdout=%q", out)
+		}
+		if net.submitCalls != 1 {
+			t.Fatalf("expected one submit call, got %d", net.submitCalls)
+		}
+	})
+
+	t.Run("definitive refusal prints a fixed message", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		net := newFake(func(context.Context, string, string) (string, error) {
+			return "", errors.New("fixed synthetic refusal")
+		})
+		code := runNetworkCLI(&stdout, &stderr, net, []string{"asu", "submit", "request.json", "--sha256", sha})
+		if code != 1 || stdout.Len() != 0 || stderr.String() != "error: cannot submit ASU request\n" {
+			t.Fatalf("exit=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		}
+	})
+
+	t.Run("unknown outcome is distinct and never advises resending", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		net := newFake(func(context.Context, string, string) (string, error) {
+			return "", asuclient.ErrOutcomeUnknown
+		})
+		code := runNetworkCLI(&stdout, &stderr, net, []string{"asu", "submit", "request.json", "--sha256", sha})
+		if code != 1 || stdout.Len() != 0 {
+			t.Fatalf("exit=%d stdout=%q", code, stdout.String())
+		}
+		errOut := stderr.String()
+		if !strings.Contains(errOut, "unknown") || strings.Contains(strings.ToLower(errOut), "retry") {
+			t.Fatalf("stderr=%q", errOut)
+		}
+	})
+
+	t.Run("cancellation is reported", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		net := newFake(func(context.Context, string, string) (string, error) {
+			return "", context.Canceled
+		})
+		code := runNetworkCLI(&stdout, &stderr, net, []string{"asu", "submit", "request.json", "--sha256", sha})
+		if code != 1 || stdout.Len() != 0 || stderr.String() != "error: canceled\n" {
+			t.Fatalf("exit=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+		}
+	})
+
+	t.Run("missing or malformed digest is a usage error", func(t *testing.T) {
+		for _, args := range [][]string{
+			{"asu", "submit", "request.json"},
+			{"asu", "submit", "request.json", "--sha256", ""},
+			{"asu", "submit", "request.json", "--sha256", "zzz"},
+			{"asu", "submit", "request.json", "--sha256", sha[:63]},
+		} {
+			var stdout, stderr bytes.Buffer
+			net := newFake(nil)
+			code := runNetworkCLI(&stdout, &stderr, net, args)
+			if code != 2 {
+				t.Fatalf("args %v: exit=%d", args, code)
+			}
+			if net.submitCalls != 0 {
+				t.Fatalf("args %v reached the network layer", args)
+			}
+		}
+	})
+
+	t.Run("missing or extra arguments are usage errors", func(t *testing.T) {
+		for _, args := range [][]string{
+			{"asu", "submit"},
+			{"asu", "submit", "--sha256", sha},
+			{"asu", "submit", "request.json", "--sha256", sha, "extra"},
+		} {
+			var stdout, stderr bytes.Buffer
+			code := runNetworkCLI(&stdout, &stderr, newFake(nil), args)
+			if code != 2 {
+				t.Fatalf("args %v: exit=%d", args, code)
+			}
+		}
+	})
+
+	t.Run("help discloses shared-service visibility", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		code := runNetworkCLI(&stdout, &stderr, &fakeASUNetwork{}, []string{"asu", "submit", "--help"})
+		if code != 0 {
+			t.Fatalf("exit=%d", code)
+		}
+		assertHelp(t, stdout.String(), stderr.String(), "submit")
+		help := strings.ToLower(stdout.String())
+		for _, want := range []string{"shared", "--sha256", "observable"} {
+			if !strings.Contains(help, want) {
+				t.Fatalf("help must mention %q, got %q", want, stdout.String())
+			}
+		}
 	})
 }

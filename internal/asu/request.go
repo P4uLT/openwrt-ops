@@ -41,6 +41,18 @@ var filesystems = map[string]bool{
 
 func violation(message string) error { return fmt.Errorf("%w: %s", ErrRequest, message) }
 
+// ValidVersionCode reports whether versionCode is a non-empty revision
+// guard matching the pattern PrepareRequest enforces.
+func ValidVersionCode(versionCode string) bool {
+	return versionCode != "" && versionCodePattern.FindString(versionCode) == versionCode
+}
+
+// ValidFilesystem reports whether filesystem is one of the selectors
+// PrepareRequest accepts.
+func ValidFilesystem(filesystem string) bool {
+	return filesystems[filesystem]
+}
+
 // PrepareRequest renders the ASU build request body from an already
 // validated public manifest map. versionCode is the required revision
 // guard; filesystem is the required filesystem selector. The output bytes

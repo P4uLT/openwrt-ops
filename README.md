@@ -106,6 +106,47 @@ overwritten. Without `-o`, the command prints only the endpoint and digest,
 not the request body. Submitting the request requires separate approval;
 the CLI does not automate it.
 
+## Submitting one approved request
+
+With the CLI built as above and after preparing a request offline, send
+one approved build request in a single explicit POST:
+
+```sh
+./build/openwrt-ops asu submit private/asu-request.json --sha256 APPROVED_SHA256
+```
+
+Replace `private/asu-request.json` with your prepared request file and
+`APPROVED_SHA256` with the exact SHA-256 you reviewed and approved. The
+command validates that the file is a bounded regular local file in the
+exact nine-field prepared form matching the supported RPi4 contract, and
+that the digest of the bytes actually sent equals the approved digest,
+before anything leaves the machine. It then sends those exact bytes once
+against the public build service over HTTPS and prints the returned
+build identifier. The service is shared: submitted requests and their
+builds may be publicly observable. The command never retries or polls. If
+the response is lost, the outcome is reported as unknown — the service
+may still have accepted the request; resending needs a new explicit
+approval. Save the printed build identifier: it is the `BUILD_ID` used by
+`asu status` and `asu fetch`.
+
+A complete operator chain looks like this. Run each step separately and
+replace the shell variables with your local paths and values:
+
+```sh
+# 1. Prepare the request offline and review it:
+./build/openwrt-ops asu prepare firmware/argon.json \
+  --version-code "$REVISION_CODE" -o "$REQUEST_FILE"
+# 2. Approve the exact SHA-256, then submit once and save the build ID:
+task asu:submit REQUEST="$REQUEST_FILE" SHA256="$APPROVED_SHA256"
+# 3. Check the build; if pending, look again manually later:
+task asu:status BUILD_ID="$BUILD_ID"
+# 4. When complete, fetch and verify into a new output path:
+task asu:fetch BUILD_ID="$BUILD_ID" OUT="$IMAGE_OUT"
+```
+
+Only an explicitly invoked network task sends anything; `default` and
+`verify` never do. There is no combined submit-and-wait task.
+
 ## Checking an ASU build
 
 With the CLI built as above, check a submitted build by its identifier:

@@ -24,10 +24,10 @@ func newASUCmd(load func(string) (map[string]json.RawMessage, error), net asuNet
 		Use:   "asu",
 		Short: "Prepare Attended Sysupgrade requests locally or check a build",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return usageError{errors.New("a subcommand is required: prepare, status, or fetch")}
+			return usageError{errors.New("a subcommand is required: prepare, status, fetch, or submit")}
 		},
 	}
-	cmd.AddCommand(newASUPrepareCmd(load), newASUStatusCmd(net), newASUFetchCmd(net))
+	cmd.AddCommand(newASUPrepareCmd(load), newASUStatusCmd(net), newASUFetchCmd(net), newASUSubmitCmd(net))
 	return cmd
 }
 

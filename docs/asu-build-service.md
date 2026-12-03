@@ -114,9 +114,9 @@ their own approval and verification; this repository does not automate them.
 
 ## CLI support
 
-The `openwrt-ops` CLI implements request preparation, single build status
-lookup, and offline image verification. It does not submit builds, download
-images, or flash devices.
+The `openwrt-ops` CLI implements request preparation, one-shot build
+submission, single build status lookup, verified image download, and
+offline image verification. It does not flash devices.
 
 - `asu prepare <manifest.json> --version-code <rev> [--filesystem <name>] [-o request.json]`
   renders the exact request body from a validated public manifest, prints
@@ -183,8 +183,33 @@ images, or flash devices.
   explicitly. The digest proves transfer integrity, not authenticity.
   No retry, resume, or fallback occurs.
 
-Network operations — submit — remain unimplemented and need their own
-approval, specification, and verification.
+- `asu submit <request.json> --sha256 <approved-hex>` accepts one bounded
+  regular local file up to 1 MiB. The file must be UTF-8 and a single
+  JSON object with unique keys containing exactly the nine prepared
+  fields; any other field — including the service-supported custom
+  `repositories`, `defaults`, and first-boot script fields — is rejected.
+  The seven manifest fields must satisfy the supported RPi4 contract,
+  `version_code` the revision-guard pattern, and `filesystem` a
+  supported selector. The approved `--sha256` is required and must match
+  the SHA-256 of the exact bytes read from the file; those same bytes
+  are then sent once as `application/json` in a single POST to
+  `/api/v1/build` on the fixed public origin (no endpoint override,
+  redirects refused, metadata-size limits on the response). Only an
+  observed HTTP 202 carrying a valid 64-digit hex `request_hash` is an
+  acceptance; that hash is printed as the build identifier. HTTP 400/422
+  are definitive refusals. Anything else after the send — a lost
+  connection, an unreadable or hash-less acceptance, a redirect, or an
+  unexpected status — is reported as an unknown outcome: the service
+  may have accepted the request. The command never retries, polls, or
+  resends; a resend needs a new explicit approval. The service is
+  shared: submitted requests and their builds may be publicly
+  observable. The request is never printed or logged by the CLI.
+
+Network operations are now submit, status, and fetch; all are explicit,
+one-shot, and only run when the operator invokes them. Nothing is
+automated on their behalf, and no task in the default verification
+graph performs network I/O. Flashing and first boot remain outside the
+CLI.
 
 ## Sources
 

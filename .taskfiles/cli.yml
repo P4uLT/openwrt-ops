@@ -49,3 +49,23 @@ tasks:
     env:
       BUILD_ID: '{{.BUILD_ID}}'
       OUT: '{{.OUT}}'
+
+  asu:submit:
+    desc: Send one approved ASU build request (one POST; never retried)
+    cmd: |-
+      test -x ./build/openwrt-ops || {
+        echo 'asu:submit requires the prebuilt binary: task build:bin' >&2
+        exit 1
+      }
+      test -n "$REQUEST" || {
+        echo 'asu:submit requires REQUEST (a prepared request file)' >&2
+        exit 1
+      }
+      test -n "$SHA256" || {
+        echo 'asu:submit requires SHA256 (the approved request digest)' >&2
+        exit 1
+      }
+      ./build/openwrt-ops asu submit "$REQUEST" --sha256 "$SHA256"
+    env:
+      REQUEST: '{{.REQUEST}}'
+      SHA256: '{{.SHA256}}'

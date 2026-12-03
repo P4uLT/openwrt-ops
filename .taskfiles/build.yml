@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+
+version: '3'
+
+tasks:
+  bin:
+    desc: not implemented yet
+    cmds:
+      - exit 1
+
+  install:
+    desc: not implemented yet
+    cmds:
+      - exit 1

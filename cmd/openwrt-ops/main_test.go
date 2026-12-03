@@ -9,9 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/P4uLT/openwrt-ops/internal/asu"
 	"github.com/P4uLT/openwrt-ops/internal/backupaudit"
 	"github.com/P4uLT/openwrt-ops/internal/manifest"
 )
@@ -434,6 +436,155 @@ func TestRunAuditRealFixture(t *testing.T) {
 				}
 			} else {
 				assertJSONFindings(t, out)
+			}
+		})
+	}
+}
+
+// asuManifest mirrors the public manifest fields the injected loader
+// returns after validation.
+func asuManifest() map[string]json.RawMessage {
+	return map[string]json.RawMessage{
+		"distro":         json.RawMessage(`"openwrt"`),
+		"version":        json.RawMessage(`"25.12.6"`),
+		"target":         json.RawMessage(`"bcm27xx/bcm2711"`),
+		"profile":        json.RawMessage(`"rpi-4"`),
+		"rootfs_size_mb": json.RawMessage(`1024`),
+		"diff_packages":  json.RawMessage(`false`),
+		"packages":       json.RawMessage(`["luci-ssl","luci-theme-material","btop"]`),
+	}
+}
+
+func TestRunASUPrepare(t *testing.T) {
+	const failure = "error: cannot prepare ASU request\n"
+	body, err := asu.PrepareRequest(asuManifest(), "r33311-981c978eff", "squashfs")
+	if err != nil {
+		t.Fatalf("fixture request failed: %v", err)
+	}
+	success := "Endpoint: POST " + asu.BuildEndpoint + "\n" +
+		"Request SHA-256: " + asu.Digest(body) + "\n" +
+		"Nothing was sent.\n"
+
+	for _, tc := range []struct {
+		name        string
+		args        []string
+		path        string
+		loadErr     error
+		code        int
+		out         string   // exact stdout
+		errOut      string   // exact stderr
+		usage       bool     // usage error: assertUsage
+		help        []string // help output: assertHelp with these names
+		tempOut     bool     // append -o <fresh tmp path>; expect Wrote + file
+		existingOut bool     // append -o <already existing tmp path>
+	}{
+		{
+			name: "success",
+			args: []string{"asu", "prepare", "--version-code", "r33311-981c978eff", "input.json"},
+			path: "input.json", out: success,
+		},
+		{
+			name: "success with output file",
+			args: []string{"asu", "prepare", "--version-code", "r33311-981c978eff", "input.json"},
+			path: "input.json", tempOut: true,
+		},
+		{
+			name: "output file exists",
+			args: []string{"asu", "prepare", "--version-code", "r33311-981c978eff", "input.json"},
+			path: "input.json", existingOut: true, code: 1, errOut: failure,
+		},
+		{
+			name: "loader error",
+			args: []string{"asu", "prepare", "--version-code", "r33311-981c978eff", "input.json"},
+			path: "input.json", loadErr: errors.New("synthetic loader failure"), code: 1, errOut: failure,
+		},
+		{
+			name: "rejected version code",
+			args: []string{"asu", "prepare", "--version-code", "bad/code", "input.json"},
+			path: "input.json", code: 1, errOut: failure,
+		},
+		{name: "missing path", args: []string{"asu", "prepare"}, code: 2, usage: true},
+		{name: "missing version code", args: []string{"asu", "prepare", "input.json"}, code: 2, usage: true},
+		{name: "empty version code", args: []string{"asu", "prepare", "--version-code", "", "input.json"}, code: 2, usage: true},
+		{name: "extra argument", args: []string{"asu", "prepare", "--version-code", "r33311-981c978eff", "input.json", "extra"}, code: 2, usage: true},
+		{name: "empty path", args: []string{"asu", "prepare", "--version-code", "r33311-981c978eff", ""}, code: 2, usage: true},
+		{name: "asu without subcommand", args: []string{"asu"}, code: 2, usage: true},
+		{name: "asu help", args: []string{"asu", "--help"}, help: []string{"prepare"}},
+		{name: "prepare help", args: []string{"asu", "prepare", "--help"}, help: []string{"prepare"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			calls := 0
+			load := func(path string) (map[string]json.RawMessage, error) {
+				calls++
+				if tc.path == "" || path != tc.path {
+					t.Fatalf("unexpected loader path %q", path)
+				}
+				if tc.loadErr != nil {
+					return nil, tc.loadErr
+				}
+				return asuManifest(), nil
+			}
+			wantCalls := 0
+			if tc.path != "" {
+				wantCalls = 1
+			}
+			args := tc.args
+			outPath := ""
+			wantOut := tc.out
+			switch {
+			case tc.tempOut:
+				outPath = filepath.Join(t.TempDir(), "request.json")
+				args = append(append([]string{}, args...), "-o", outPath)
+				wantOut = success + "Wrote " + strconv.Quote(outPath) + ".\n"
+			case tc.existingOut:
+				outPath = filepath.Join(t.TempDir(), "request.json")
+				if werr := os.WriteFile(outPath, []byte("stale"), 0600); werr != nil {
+					t.Fatal(werr)
+				}
+				args = append(append([]string{}, args...), "-o", outPath)
+			}
+			code := runCLI(&stdout, &stderr, load, noAudit(t), args)
+			if code != tc.code || calls != wantCalls {
+				t.Fatalf("exit=%d calls=%d stderr=%q", code, calls, stderr.String())
+			}
+			switch {
+			case tc.usage:
+				assertUsage(t, stdout.String(), stderr.String())
+			case tc.help != nil:
+				assertHelp(t, stdout.String(), stderr.String(), tc.help...)
+			default:
+				if stderr.String() != tc.errOut {
+					t.Fatalf("stderr=%q want=%q", stderr.String(), tc.errOut)
+				}
+				if stdout.String() != wantOut {
+					t.Fatalf("stdout=%q want=%q", stdout.String(), wantOut)
+				}
+			}
+			if tc.tempOut {
+				written, rerr := os.ReadFile(outPath)
+				if rerr != nil {
+					t.Fatal(rerr)
+				}
+				if !bytes.Equal(written, body) {
+					t.Fatal("output file bytes differ from the request body")
+				}
+				info, serr := os.Stat(outPath)
+				if serr != nil {
+					t.Fatal(serr)
+				}
+				if info.Mode().Perm() != 0600 {
+					t.Fatalf("output file mode is %o, want 0600", info.Mode().Perm())
+				}
+			}
+			if tc.existingOut {
+				written, rerr := os.ReadFile(outPath)
+				if rerr != nil {
+					t.Fatal(rerr)
+				}
+				if string(written) != "stale" {
+					t.Fatal("existing output file must be left untouched")
+				}
 			}
 		})
 	}

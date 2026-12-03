@@ -16,17 +16,18 @@ import (
 
 const prepareFailure = "error: cannot prepare ASU request\n"
 
-// newASUCmd groups the offline ASU capabilities. Everything it runs stays
-// local; no command in this group performs network requests.
-func newASUCmd(load func(string) (map[string]json.RawMessage, error)) *cobra.Command {
+// newASUCmd groups the ASU capabilities. `prepare` stays offline;
+// `status` and `fetch` perform bounded network requests against the
+// public service.
+func newASUCmd(load func(string) (map[string]json.RawMessage, error), net asuNetwork) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "asu",
-		Short: "Prepare Attended Sysupgrade requests locally",
+		Short: "Prepare Attended Sysupgrade requests locally or check a build",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return usageError{errors.New("a subcommand is required: prepare")}
+			return usageError{errors.New("a subcommand is required: prepare, status, or fetch")}
 		},
 	}
-	cmd.AddCommand(newASUPrepareCmd(load))
+	cmd.AddCommand(newASUPrepareCmd(load), newASUStatusCmd(net), newASUFetchCmd(net))
 	return cmd
 }
 

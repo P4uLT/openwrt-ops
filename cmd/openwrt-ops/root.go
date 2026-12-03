@@ -8,6 +8,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/P4uLT/openwrt-ops/internal/asuclient"
 	"github.com/P4uLT/openwrt-ops/internal/backupaudit"
 )
 
@@ -20,7 +21,16 @@ func (e usageError) Error() string { return e.err.Error() }
 
 func (e usageError) Unwrap() error { return e.err }
 
+// newRootCmd wires the production root: offline loaders plus the
+// public ASU client for the network commands.
 func newRootCmd(load func(string) (map[string]json.RawMessage, error), audit func(string) (backupaudit.Findings, error)) *cobra.Command {
+	return newRootCmdWithASU(load, audit, asuclient.New())
+}
+
+// newRootCmdWithASU builds the root with injected ASU network commands.
+// Tests drive it with fakes; the production path above uses the fixed
+// public client.
+func newRootCmdWithASU(load func(string) (map[string]json.RawMessage, error), audit func(string) (backupaudit.Findings, error), net asuNetwork) *cobra.Command {
 	root := &cobra.Command{
 		Use:           "openwrt-ops",
 		Version:       version,
@@ -39,7 +49,7 @@ func newRootCmd(load func(string) (map[string]json.RawMessage, error), audit fun
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
 		return usageError{err}
 	})
-	root.AddCommand(newValidateCmd(load), newAuditCmd(audit), newASUCmd(load), newImageCmd())
+	root.AddCommand(newValidateCmd(load), newAuditCmd(audit), newASUCmd(load, net), newImageCmd())
 	return root
 }
 

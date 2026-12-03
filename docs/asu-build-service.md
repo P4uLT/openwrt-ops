@@ -114,8 +114,9 @@ their own approval and verification; this repository does not automate them.
 
 ## CLI support
 
-The `openwrt-ops` CLI implements the offline parts of this workflow. It does
-not submit builds, poll the service, download images, or flash devices.
+The `openwrt-ops` CLI implements request preparation, single build status
+lookup, and offline image verification. It does not submit builds, download
+images, or flash devices.
 
 - `asu prepare <manifest.json> --version-code <rev> [--filesystem <name>] [-o request.json]`
   renders the exact request body from a validated public manifest, prints
@@ -142,8 +143,48 @@ not submit builds, poll the service, download images, or flash devices.
   beyond the expanded image is reported as padding, not corruption, if the
   structural checks pass.
 
-Network operations — submit, status, download — remain unimplemented and
-need their own approval, specification, and verification.
+- `asu status <build-id>` performs exactly one GET against
+  `/api/v1/build/<id>` on the public service, using the fixed HTTPS
+  origin with no endpoint override. It reports the projected state and
+  image summaries: `done`, `pending`, an explicit build failure, or
+  not found (possibly expired). A 202 response is reported as pending;
+  HTTP 404/410 as not found; a 200 body with `detail` and
+  `imagebuilder_status` both `done` is reported as done, with the echoed
+  `target`, `request.target`, `request.profile`, `bin_dir`, and image
+  entries (name, filesystem, type, size, SHA-256). Any other marker
+  combination fails closed instead of being guessed. It never prints
+  build logs, echoed requests, or raw response bodies, and never polls or
+  retries. These state rules are the combinations this client supports,
+  not a claim about every live ASU version. There is no status Taskfile
+  automation for waiting: look again manually. The build may be publicly
+  observable on the shared service.
+
+- `asu fetch <build-id> -o <image.img.gz>` performs its own single
+  status lookup plus one artifact download from the fixed public origin
+  (no endpoint override, redirects refused). It requires a completed
+  build whose top-level and request target are `bcm27xx/bcm2711` and
+  whose request profile is `rpi-4`, and exactly one image entry with
+  `filesystem` `squashfs` and `type` `factory`; decoy ext4 or sysupgrade
+  entries never win, and duplicate matches are refused as ambiguous.
+  `bin_dir` and `name` must each be one safe ASCII filename segment
+  (no separators, traversal, dotfiles, or encoding tricks), the name
+  must end in `.img.gz`, the declared size must be between 1 byte and
+  256 MiB, and the digest a lowercase 64-digit hex SHA-256. The store
+  path is built from those segments; response URLs are never used. The
+  artifact is streamed into a mode-0600 temporary file in the
+  destination directory under a 20-minute transfer budget that stays
+  active through verification; short or surplus transfers are refused.
+  The stored bytes must match the declared size and digest, expand
+  within 1536 MiB, and hold an MBR with exactly the expected 1024 MiB
+  type-`0x83` rootfs and a SquashFS v4 superblock. Publication is a
+  hard link: atomic, create-if-absent, never replacing an existing
+  path (including one created during the transfer), with the temporary
+  file always removed. A filesystem that cannot hard-link fails
+  explicitly. The digest proves transfer integrity, not authenticity.
+  No retry, resume, or fallback occurs.
+
+Network operations — submit — remain unimplemented and need their own
+approval, specification, and verification.
 
 ## Sources
 

@@ -106,6 +106,45 @@ overwritten. Without `-o`, the command prints only the endpoint and digest,
 not the request body. Submitting the request requires separate approval;
 the CLI does not automate it.
 
+## Checking an ASU build
+
+With the CLI built as above, check a submitted build by its identifier:
+
+```sh
+./build/openwrt-ops asu status BUILD_ID
+```
+
+Replace `BUILD_ID` with the 64-digit hex build identifier the service
+returned. The command performs exactly one GET against the public build
+service over HTTPS and prints the projected state and image summaries:
+`done`, `pending`, an explicit build failure, or not found (possibly
+expired). It never prints build logs, echoed requests, or raw response
+bodies, and never polls. A pending build is checked again manually. The
+build may be publicly observable on the shared service. Submitting a
+request remains a separate, explicit step the CLI does not automate.
+
+## Fetching a verified image
+
+With the CLI built as above, download and verify the image of a completed
+build to a new output path:
+
+```sh
+./build/openwrt-ops asu fetch BUILD_ID -o private/IMAGE_NAME.img.gz
+```
+
+Replace `BUILD_ID` with the build identifier and `IMAGE_NAME` with your
+chosen output name. The command makes its own single status lookup, then
+downloads the one SquashFS factory image of the completed build for the
+supported Raspberry Pi 4 target from the public service over HTTPS. It
+checks the declared compressed size, the service SHA-256, the MBR
+partition table, and the 1024 MiB SquashFS rootfs layout before
+publishing the file atomically. An existing output path is never
+replaced; a canceled transfer never publishes. Comparing the digest
+proves transfer integrity, not authenticity. Incomplete builds are
+refused; if the build is pending, check again later with `asu status`.
+There is no retry, resume, or fallback download. Submitting a request
+remains a separate, explicit step the CLI does not automate.
+
 ## Verifying an image offline
 
 With the CLI built as above, check a downloaded image before any
@@ -141,8 +180,9 @@ behavior, evidence requirements, and limits.
 
 The [ASU build service reference](docs/asu-build-service.md) records the
 upstream build contract and image-verification methods verified on 2026-12-03.
-The CLI implements the offline parts of that workflow — request preparation
-and image verification — and does not submit builds or download images.
+The CLI implements the parts of that workflow verified so far — request
+preparation, single-build status lookup, and image verification — and does
+not submit builds or download images.
 
 For a worked example, see the
 [minimal RPi4 firmware review](examples/rpi4/firmware-review.md). The

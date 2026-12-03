@@ -3,6 +3,7 @@ package imageverify
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -256,6 +257,38 @@ func TestVerifyNonRegularInputs(t *testing.T) {
 			}
 		case <-time.After(2 * time.Second):
 			t.Fatal("Verify blocked on a FIFO instead of rejecting it")
+		}
+	})
+}
+
+func TestVerifyContextCancellation(t *testing.T) {
+	t.Run("canceled context is honored", func(t *testing.T) {
+		path := writeTemp(t, buildImage(fixtureParts(), rootfsOffset, rootfsOffset+4096))
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		if _, err := VerifyContext(ctx, path, Options{}); !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected context.Canceled, got %v", err)
+		}
+	})
+
+	t.Run("nil context behaves as background", func(t *testing.T) {
+		path := writeTemp(t, buildImage(fixtureParts(), rootfsOffset, rootfsOffset+4096))
+		if _, err := VerifyContext(nil, path, Options{}); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("cancel during verifier reads", func(t *testing.T) {
+		// A 256 MiB mostly-zero expanded image keeps the verifier busy
+		// long enough that a 2 ms cancel lands mid-read, not after it.
+		path := writeTemp(t, gzipBytes(rawImage(fixtureParts(), rootfsOffset, 4096, 256<<20)))
+		ctx, cancel := context.WithCancel(context.Background())
+		go func() {
+			time.Sleep(2 * time.Millisecond)
+			cancel()
+		}()
+		if _, err := VerifyContext(ctx, path, Options{}); !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected context.Canceled, got %v", err)
 		}
 	})
 }

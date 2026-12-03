@@ -14,3 +14,38 @@ tasks:
     cmd: >-
       env {{.GO_OFFLINE}} go run ./cmd/openwrt-ops audit
       internal/backupaudit/testdata/synthetic-backup.tar.gz
+
+  asu:status:
+    desc: Check one ASU build by identifier (one network GET; no waiting loop)
+    cmd: |-
+      test -x ./build/openwrt-ops || {
+        echo 'asu:status requires the prebuilt binary: task build:bin' >&2
+        exit 1
+      }
+      test -n "$BUILD_ID" || {
+        echo 'asu:status requires BUILD_ID' >&2
+        exit 1
+      }
+      ./build/openwrt-ops asu status "$BUILD_ID"
+    env:
+      BUILD_ID: '{{.BUILD_ID}}'
+
+  asu:fetch:
+    desc: Download and verify one completed ASU build's image
+    cmd: |-
+      test -x ./build/openwrt-ops || {
+        echo 'asu:fetch requires the prebuilt binary: task build:bin' >&2
+        exit 1
+      }
+      test -n "$BUILD_ID" || {
+        echo 'asu:fetch requires BUILD_ID' >&2
+        exit 1
+      }
+      test -n "$OUT" || {
+        echo 'asu:fetch requires OUT (a new output path)' >&2
+        exit 1
+      }
+      ./build/openwrt-ops asu fetch "$BUILD_ID" -o "$OUT"
+    env:
+      BUILD_ID: '{{.BUILD_ID}}'
+      OUT: '{{.OUT}}'

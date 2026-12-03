@@ -96,6 +96,4 @@ The validator checks manifest structure and the first target's rules. It
 doesn't confirm release or package availability, image compatibility, or
 hardware behavior. It doesn't submit builds, flash devices, or contact a
 router. The audit reports an archive's inventory locally; it doesn't
-validate all UCI semantics or prove that a restore will work. See the
-[roadmap](docs/roadmap.md) for work that still needs implementation or
-qualification.
+validate all UCI semantics or prove that a restore will work.

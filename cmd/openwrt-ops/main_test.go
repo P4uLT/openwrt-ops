@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -14,8 +15,6 @@ import (
 	"github.com/P4uLT/openwrt-ops/internal/backupaudit"
 	"github.com/P4uLT/openwrt-ops/internal/manifest"
 )
-
-const wantUsage = "Usage: openwrt-ops validate <manifest.json>\n       openwrt-ops audit [--json] <backup.tar.gz>\n"
 
 // noAudit and noLoad fail the test if invoked: each command must run only
 // its own dependency.
@@ -35,28 +34,75 @@ func noLoad(t *testing.T) func(string) (map[string]json.RawMessage, error) {
 	}
 }
 
+// runCLI drives the cobra surface exactly the way main does, with the
+// writers the tests capture.
+func runCLI(stdout, stderr io.Writer, load func(string) (map[string]json.RawMessage, error), audit func(string) (backupaudit.Findings, error), args []string) int {
+	if args == nil {
+		args = []string{}
+	}
+	root := newRootCmd(load, audit)
+	root.SetOut(stdout)
+	root.SetErr(stderr)
+	return execute(root, args)
+}
+
+// assertUsage pins a usage error: usage text lands on stderr, names both
+// subcommands, and nothing lands on stdout.
+func assertUsage(t *testing.T, stdout, stderr string) {
+	t.Helper()
+	if stdout != "" {
+		t.Fatalf("usage error must not write stdout, got %q", stdout)
+	}
+	if stderr == "" {
+		t.Fatal("expected usage on stderr, got none")
+	}
+	if !strings.Contains(stderr, "validate") || !strings.Contains(stderr, "audit") {
+		t.Fatalf("usage on stderr must name both subcommands, got %q", stderr)
+	}
+}
+
+// assertHelp pins generated help: non-empty, on stdout, naming the given
+// command words. Wording may differ; names and placement may not.
+func assertHelp(t *testing.T, stdout, stderr string, names ...string) {
+	t.Helper()
+	if stderr != "" {
+		t.Fatalf("help must not write stderr, got %q", stderr)
+	}
+	if stdout == "" {
+		t.Fatal("expected help on stdout, got none")
+	}
+	for _, name := range names {
+		if !strings.Contains(stdout, name) {
+			t.Fatalf("help on stdout must name %q, got %q", name, stdout)
+		}
+	}
+}
+
 func TestRunValidate(t *testing.T) {
 	const success = "Valid public manifest (local contract only; package availability not checked).\n"
 	const failure = "error: cannot validate firmware manifest\n"
 	for _, tc := range []struct {
-		name     string
-		args     []string
-		path     string
-		loadErr  error
-		code     int
-		out, err string
+		name    string
+		args    []string
+		path    string
+		loadErr error
+		code    int
+		out     string   // exact stdout
+		err     string   // exact stderr
+		usage   bool     // usage error: assertUsage
+		help    []string // help output: assertHelp with these names
 	}{
 		{name: "valid", args: []string{"validate", "input.json"}, path: "input.json", out: success},
 		{name: "missing file", args: []string{"validate", "missing.json"}, path: "missing.json", loadErr: os.ErrNotExist, code: 1, err: failure},
 		{name: "rejected manifest", args: []string{"validate", "input.json"}, path: "input.json", loadErr: errors.New("synthetic private value"), code: 1, err: failure},
-		{name: "no command", code: 2, err: wantUsage},
-		{name: "unknown command", args: []string{"other"}, code: 2, err: wantUsage},
-		{name: "unknown option", args: []string{"validate", "--unknown"}, code: 2, err: wantUsage},
-		{name: "missing path", args: []string{"validate"}, code: 2, err: wantUsage},
-		{name: "empty path", args: []string{"validate", ""}, code: 2, err: wantUsage},
-		{name: "extra argument", args: []string{"validate", "input.json", "extra"}, code: 2, err: wantUsage},
-		{name: "global help", args: []string{"--help"}, out: wantUsage},
-		{name: "validate help", args: []string{"validate", "--help"}, out: wantUsage},
+		{name: "no command", code: 2, usage: true},
+		{name: "unknown command", args: []string{"other"}, code: 2, usage: true},
+		{name: "unknown option", args: []string{"validate", "--unknown"}, code: 2, usage: true},
+		{name: "missing path", args: []string{"validate"}, code: 2, usage: true},
+		{name: "empty path", args: []string{"validate", ""}, code: 2, usage: true},
+		{name: "extra argument", args: []string{"validate", "input.json", "extra"}, code: 2, usage: true},
+		{name: "global help", args: []string{"--help"}, help: []string{"validate", "audit"}},
+		{name: "validate help", args: []string{"validate", "--help"}, help: []string{"validate"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
@@ -72,8 +118,19 @@ func TestRunValidate(t *testing.T) {
 			if tc.path != "" {
 				wantCalls = 1
 			}
-			if code := run(tc.args, &stdout, &stderr, load, noAudit(t)); code != tc.code || stdout.String() != tc.out || stderr.String() != tc.err || calls != wantCalls {
-				t.Fatalf("exit=%d stdout=%q stderr=%q calls=%d", code, stdout.String(), stderr.String(), calls)
+			code := runCLI(&stdout, &stderr, load, noAudit(t), tc.args)
+			if code != tc.code || calls != wantCalls {
+				t.Fatalf("exit=%d calls=%d", code, calls)
+			}
+			switch {
+			case tc.usage:
+				assertUsage(t, stdout.String(), stderr.String())
+			case tc.help != nil:
+				assertHelp(t, stdout.String(), stderr.String(), tc.help...)
+			default:
+				if stdout.String() != tc.out || stderr.String() != tc.err {
+					t.Fatalf("stdout=%q stderr=%q", stdout.String(), stderr.String())
+				}
 			}
 		})
 	}
@@ -83,8 +140,8 @@ func TestRunValidate(t *testing.T) {
 			t.Fatal(err)
 		}
 		var stdout, stderr bytes.Buffer
-		load := manifest.NewLoader(manifest.DefaultValidator()).Load
-		if code := run([]string{"validate", path}, &stdout, &stderr, load, noAudit(t)); code != 1 || stdout.Len() != 0 || stderr.String() != "error: cannot validate firmware manifest\n" {
+		load := manifest.NewLoader().Load
+		if code := runCLI(&stdout, &stderr, load, noAudit(t), []string{"validate", path}); code != 1 || stdout.Len() != 0 || stderr.String() != "error: cannot validate firmware manifest\n" {
 			t.Fatalf("exit=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 		}
 	})
@@ -184,7 +241,10 @@ func TestRunAudit(t *testing.T) {
 		reject   bool
 		findings *backupaudit.Findings
 		code     int
-		out, err string
+		out      string   // exact stdout
+		err      string   // exact stderr
+		usage    bool     // usage error: assertUsage
+		help     []string // help output: assertHelp with these names
 		check    func(t *testing.T, stdout string)
 	}{
 		{
@@ -253,13 +313,26 @@ func TestRunAudit(t *testing.T) {
 				}
 			},
 		},
-		{name: "no path", args: []string{"audit"}, code: 2, err: wantUsage},
-		{name: "unknown option", args: []string{"audit", "--unknown", "backup.tar.gz"}, code: 2, err: wantUsage},
-		{name: "missing path after flag", args: []string{"audit", "--json"}, code: 2, err: wantUsage},
-		{name: "extra argument", args: []string{"audit", "backup.tar.gz", "extra"}, code: 2, err: wantUsage},
-		{name: "path starts with dash", args: []string{"audit", "-path"}, code: 2, err: wantUsage},
-		{name: "empty path", args: []string{"audit", ""}, code: 2, err: wantUsage},
-		{name: "audit help", args: []string{"audit", "--help"}, out: wantUsage},
+		{name: "no path", args: []string{"audit"}, code: 2, usage: true},
+		{name: "unknown option", args: []string{"audit", "--unknown", "backup.tar.gz"}, code: 2, usage: true},
+		{name: "unknown flag", args: []string{"audit", "--bogus", "x.tar.gz"}, code: 2, usage: true},
+		{name: "missing path after flag", args: []string{"audit", "--json"}, code: 2, usage: true},
+		{name: "extra argument", args: []string{"audit", "backup.tar.gz", "extra"}, code: 2, usage: true},
+		{name: "path starts with dash", args: []string{"audit", "-path"}, code: 2, usage: true},
+		{name: "flag-like path", args: []string{"audit", "-weird.json"}, code: 2, usage: true},
+		{
+			name: "dash path after separator",
+			args: []string{"audit", "--", "-weird.json"}, path: "-weird.json",
+			findings: &backupaudit.Findings{ConfigFiles: []backupaudit.ConfigFile{}, Sensitive: []string{}, Anomalies: []string{}, Symlinks: []string{}},
+			out:      `Audited "-weird.json": 0 regular files, 0 config files, 0 DHCP sections.` + "\n",
+		},
+		{
+			name: "flag after argument",
+			args: []string{"audit", "backup.tar.gz", "--json"}, path: "backup.tar.gz",
+			check: assertJSONFindings,
+		},
+		{name: "empty path", args: []string{"audit", ""}, code: 2, usage: true},
+		{name: "audit help", args: []string{"audit", "--help"}, help: []string{"audit"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
@@ -281,17 +354,27 @@ func TestRunAudit(t *testing.T) {
 			if tc.path != "" {
 				wantCalls = 1
 			}
-			code := run(tc.args, &stdout, &stderr, noLoad(t), audit)
-			if code != tc.code || stderr.String() != tc.err || calls != wantCalls {
+			code := runCLI(&stdout, &stderr, noLoad(t), audit, tc.args)
+			if code != tc.code || calls != wantCalls {
 				t.Fatalf("exit=%d stderr=%q calls=%d", code, stderr.String(), calls)
 			}
-			if tc.check != nil {
-				tc.check(t, stdout.String())
-			} else if stdout.String() != tc.out {
-				t.Fatalf("stdout=%q want=%q", stdout.String(), tc.out)
-			}
-			if tc.check == nil && strings.Contains(stdout.String(), "\x1b") {
-				t.Fatalf("raw control byte in output: %q", stdout.String())
+			switch {
+			case tc.usage:
+				assertUsage(t, stdout.String(), stderr.String())
+			case tc.help != nil:
+				assertHelp(t, stdout.String(), stderr.String(), tc.help...)
+			default:
+				if stderr.String() != tc.err {
+					t.Fatalf("stderr=%q want=%q", stderr.String(), tc.err)
+				}
+				if tc.check != nil {
+					tc.check(t, stdout.String())
+				} else if stdout.String() != tc.out {
+					t.Fatalf("stdout=%q want=%q", stdout.String(), tc.out)
+				}
+				if tc.check == nil && strings.Contains(stdout.String(), "\x1b") {
+					t.Fatalf("raw control byte in output: %q", stdout.String())
+				}
 			}
 		})
 	}
@@ -309,7 +392,7 @@ func TestRunAuditRealFixture(t *testing.T) {
 			if mode == "json" {
 				args = []string{"audit", "--json", fixture}
 			}
-			code := run(args, &stdout, &stderr, noLoad(t), backupaudit.Inventory)
+			code := runCLI(&stdout, &stderr, noLoad(t), backupaudit.Inventory, args)
 			if code != 0 || stderr.Len() != 0 {
 				t.Fatalf("exit=%d stderr=%q", code, stderr.String())
 			}

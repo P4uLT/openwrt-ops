@@ -64,11 +64,27 @@ func Verify(path string, opts Options) (*Result, error) {
 		opts.MaxExpandBytes = DefaultMaxExpandBytes
 	}
 
+	// The offline contract covers regular local files only. Preflight
+	// before opening: opening a FIFO blocks until a writer appears, and a
+	// device node would be consumed.
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, violation("cannot open image")
+	}
+	if !info.Mode().IsRegular() {
+		return nil, violation("image is not a regular file")
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, violation("cannot open image")
 	}
 	defer file.Close()
+	// Recheck on the descriptor: the path may have been swapped between
+	// the preflight and the open.
+	info, err = file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, violation("image is not a regular file")
+	}
 	body, err := io.ReadAll(io.LimitReader(file, maxInputBytes+1))
 	if err != nil {
 		return nil, violation("cannot read image")
@@ -149,11 +165,20 @@ func inspect(body []byte, result *Result) error {
 		return violation("missing DOS/MBR signature")
 	}
 
+	// Scan all four slots: stopping at the first zero slot would let an
+	// entry hidden behind a gap bypass the rootfs selection and the
+	// minimum-target calculation. Trailing zero slots are fine; a non-zero
+	// entry after a zero one is a table hole and is rejected.
 	parts := make([]Partition, 0, 4)
+	hole := false
 	for i := 0; i < 4; i++ {
 		entry := mbr[446+16*i : 446+16*i+16]
 		if isZeroEntry(entry) {
-			break
+			hole = true
+			continue
+		}
+		if hole {
+			return violation("partition entries have a gap")
 		}
 		part := Partition{
 			Type:  entry[4],

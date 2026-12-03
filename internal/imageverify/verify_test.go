@@ -9,7 +9,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // Synthetic fixture geometry, mirroring the rpi-4 layout: a 64 MiB boot
@@ -169,21 +172,37 @@ func TestVerifyRejections(t *testing.T) {
 	missingMagic := buildImage(fixtureParts(), 0, rootfsOffset+4096)
 	bytesUsedExceedsRootfs := rawImage(fixtureParts(), rootfsOffset, 2*1024*1024, rootfsOffset+2*1024*1024+4096)
 	bytesUsedBeyondImage := rawImage(fixtureParts(), rootfsOffset, 8192, rootfsOffset+4096)
+	// Move the rootfs entry past a zero slot: the table has a hole.
+	entryBehindGapRaw := func(slot int) []byte {
+		raw := validRaw()
+		copy(raw[446+16*slot:446+16*slot+16], raw[446+16*1:446+16*1+16])
+		clear(raw[446+16*1 : 446+16*1+16])
+		return raw
+	}
+	gappedTable := gzipBytes(entryBehindGapRaw(2))
+	hiddenDuplicate := func() []byte {
+		raw := entryBehindGapRaw(2)
+		copy(raw[446+16*3:446+16*3+16], raw[446+16*2:446+16*2+16])
+		return gzipBytes(raw)
+	}
 
 	for _, tc := range []struct {
 		name    string
 		content []byte
+		wantMsg string // the named failing check, not just the sentinel
 	}{
-		{name: "not gzip", content: notGzip},
-		{name: "truncated gzip", content: truncated()},
-		{name: "mbr signature missing", content: noSignature()},
-		{name: "zero partitions", content: zeroPartitions},
-		{name: "duplicated type-83 rootfs", content: duplicatedRootfs()},
-		{name: "no type-83 rootfs", content: noRootfs},
-		{name: "overlapping partitions", content: overlapping()},
-		{name: "missing hsqs magic", content: missingMagic},
-		{name: "bytes used exceeds rootfs", content: gzipBytes(bytesUsedExceedsRootfs)},
-		{name: "bytes used beyond stored image", content: gzipBytes(bytesUsedBeyondImage)},
+		{name: "not gzip", content: notGzip, wantMsg: "cannot decode the gzip stream"},
+		{name: "truncated gzip", content: truncated(), wantMsg: "failed its integrity check"},
+		{name: "mbr signature missing", content: noSignature(), wantMsg: "missing DOS/MBR signature"},
+		{name: "zero partitions", content: zeroPartitions, wantMsg: "partition table has no entries"},
+		{name: "duplicated type-83 rootfs", content: duplicatedRootfs(), wantMsg: "more than one type-83 rootfs partition"},
+		{name: "no type-83 rootfs", content: noRootfs, wantMsg: "no type-83 rootfs partition"},
+		{name: "overlapping partitions", content: overlapping(), wantMsg: "overlap or are out of order"},
+		{name: "partition table gap", content: gappedTable, wantMsg: "partition entries have a gap"},
+		{name: "duplicated rootfs hidden by a gap", content: hiddenDuplicate(), wantMsg: "partition entries have a gap"},
+		{name: "missing hsqs magic", content: missingMagic, wantMsg: "does not hold a SquashFS superblock"},
+		{name: "bytes used exceeds rootfs", content: gzipBytes(bytesUsedExceedsRootfs), wantMsg: "exceeds the rootfs partition"},
+		{name: "bytes used beyond stored image", content: gzipBytes(bytesUsedBeyondImage), wantMsg: "beyond the stored image"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := writeTemp(t, tc.content)
@@ -191,9 +210,52 @@ func TestVerifyRejections(t *testing.T) {
 			if err == nil || !errors.Is(err, ErrImage) {
 				t.Fatalf("expected ErrImage, got res=%v err=%v", res, err)
 			}
+			if !strings.Contains(err.Error(), tc.wantMsg) {
+				t.Fatalf("error %q must name %q", err.Error(), tc.wantMsg)
+			}
 			if res != nil {
 				t.Fatal("no result expected on rejection")
 			}
 		})
 	}
+}
+
+// TestVerifyNonRegularInputs pins the regular-local-files contract: a
+// directory or FIFO is rejected by name, and a FIFO must not block Verify.
+func TestVerifyNonRegularInputs(t *testing.T) {
+	t.Run("directory", func(t *testing.T) {
+		res, err := Verify(t.TempDir(), Options{})
+		if err == nil || !errors.Is(err, ErrImage) {
+			t.Fatalf("expected ErrImage, got res=%v err=%v", res, err)
+		}
+		if !strings.Contains(err.Error(), "not a regular file") {
+			t.Fatalf("error %q must name the regular-file check", err.Error())
+		}
+	})
+	t.Run("fifo", func(t *testing.T) {
+		fifo := filepath.Join(t.TempDir(), "fifo.img.gz")
+		if err := syscall.Mkfifo(fifo, 0600); err != nil {
+			t.Fatal(err)
+		}
+		type outcome struct {
+			res *Result
+			err error
+		}
+		done := make(chan outcome, 1)
+		go func() {
+			res, err := Verify(fifo, Options{})
+			done <- outcome{res, err}
+		}()
+		select {
+		case out := <-done:
+			if out.err == nil || !errors.Is(out.err, ErrImage) {
+				t.Fatalf("expected ErrImage, got res=%v err=%v", out.res, out.err)
+			}
+			if !strings.Contains(out.err.Error(), "not a regular file") {
+				t.Fatalf("error %q must name the regular-file check", out.err.Error())
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("Verify blocked on a FIFO instead of rejecting it")
+		}
+	})
 }

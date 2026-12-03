@@ -6,6 +6,8 @@ vars:
   GO_OFFLINE: >-
     GOENV=off GOWORK=off GOTOOLCHAIN=local GOPROXY=off
     GONOPROXY=none GOSUMDB=off GOFLAGS=-mod=readonly
+  VERSION:
+    sh: git describe --tags --always --dirty
 
 includes:
   go: .taskfiles/go.yml
@@ -20,10 +22,13 @@ tasks:
     cmd: task --list
 
   verify:
-    desc: Check formatting, run Go tests, and validate the manifest and fixture
+    desc: >-
+      Check formatting, run Go tests, build the binary, and validate the
+      manifest and fixture
     cmds:
       - task: go:fmt-check
       - task: go:vet
       - task: go:test
+      - task: build:bin
       - task: firmware:validate
       - task: backup:audit

@@ -4,11 +4,12 @@ version: '3'
 
 tasks:
   bin:
-    desc: not implemented yet
-    cmds:
-      - exit 1
+    desc: Build a static, version-stamped binary into build/openwrt-ops
+    cmd: >-
+      env {{.GO_OFFLINE}} CGO_ENABLED=0 go build -trimpath
+      -ldflags "-s -w -X main.version={{.VERSION}}"
+      -o build/openwrt-ops ./cmd/openwrt-ops
 
   install:
-    desc: not implemented yet
-    cmds:
-      - exit 1
+    desc: Install the CLI binary into the Go bin directory
+    cmd: env {{.GO_OFFLINE}} go install ./cmd/openwrt-ops

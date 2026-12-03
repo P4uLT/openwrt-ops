@@ -27,7 +27,7 @@ func newRootCmd(load func(string) (map[string]json.RawMessage, error), audit fun
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return usageError{errors.New("a subcommand is required: validate or audit")}
+			return usageError{errors.New("a subcommand is required: validate, audit, asu, or image")}
 		},
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
@@ -39,7 +39,7 @@ func newRootCmd(load func(string) (map[string]json.RawMessage, error), audit fun
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
 		return usageError{err}
 	})
-	root.AddCommand(newValidateCmd(load), newAuditCmd(audit))
+	root.AddCommand(newValidateCmd(load), newAuditCmd(audit), newASUCmd(load), newImageCmd())
 	return root
 }
 

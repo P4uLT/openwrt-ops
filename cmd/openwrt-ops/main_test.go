@@ -2,6 +2,10 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,9 +13,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/P4uLT/openwrt-ops/internal/asu"
 	"github.com/P4uLT/openwrt-ops/internal/backupaudit"
 	"github.com/P4uLT/openwrt-ops/internal/manifest"
 )
@@ -437,4 +443,355 @@ func TestRunAuditRealFixture(t *testing.T) {
 			}
 		})
 	}
+}
+
+// asuManifest mirrors the public manifest fields the injected loader
+// returns after validation.
+func asuManifest() map[string]json.RawMessage {
+	return map[string]json.RawMessage{
+		"distro":         json.RawMessage(`"openwrt"`),
+		"version":        json.RawMessage(`"25.12.6"`),
+		"target":         json.RawMessage(`"bcm27xx/bcm2711"`),
+		"profile":        json.RawMessage(`"rpi-4"`),
+		"rootfs_size_mb": json.RawMessage(`1024`),
+		"diff_packages":  json.RawMessage(`false`),
+		"packages":       json.RawMessage(`["luci-ssl","luci-theme-material","btop"]`),
+	}
+}
+
+func TestRunASUPrepare(t *testing.T) {
+	const failure = "error: cannot prepare ASU request\n"
+	body, err := asu.PrepareRequest(asuManifest(), "r33311-981c978eff", "squashfs")
+	if err != nil {
+		t.Fatalf("fixture request failed: %v", err)
+	}
+	success := "Endpoint: POST " + asu.BuildEndpoint + "\n" +
+		"Request SHA-256: " + asu.Digest(body) + "\n" +
+		"Nothing was sent.\n"
+
+	for _, tc := range []struct {
+		name        string
+		args        []string
+		path        string
+		loadErr     error
+		code        int
+		out         string   // exact stdout
+		errOut      string   // exact stderr
+		usage       bool     // usage error: assertUsage
+		help        []string // help output: assertHelp with these names
+		tempOut     bool     // append -o <fresh tmp path>; expect Wrote + file
+		existingOut bool     // append -o <already existing tmp path>
+	}{
+		{
+			name: "success",
+			args: []string{"asu", "prepare", "--version-code", "r33311-981c978eff", "input.json"},
+			path: "input.json", out: success,
+		},
+		{
+			name: "success with output file",
+			args: []string{"asu", "prepare", "--version-code", "r33311-981c978eff", "input.json"},
+			path: "input.json", tempOut: true,
+		},
+		{
+			name: "output file exists",
+			args: []string{"asu", "prepare", "--version-code", "r33311-981c978eff", "input.json"},
+			path: "input.json", existingOut: true, code: 1, errOut: failure,
+		},
+		{
+			name: "loader error",
+			args: []string{"asu", "prepare", "--version-code", "r33311-981c978eff", "input.json"},
+			path: "input.json", loadErr: errors.New("synthetic loader failure"), code: 1, errOut: failure,
+		},
+		{
+			name: "rejected version code",
+			args: []string{"asu", "prepare", "--version-code", "bad/code", "input.json"},
+			path: "input.json", code: 1, errOut: failure,
+		},
+		{name: "missing path", args: []string{"asu", "prepare"}, code: 2, usage: true},
+		{name: "missing version code", args: []string{"asu", "prepare", "input.json"}, code: 2, usage: true},
+		{name: "empty version code", args: []string{"asu", "prepare", "--version-code", "", "input.json"}, code: 2, usage: true},
+		{name: "extra argument", args: []string{"asu", "prepare", "--version-code", "r33311-981c978eff", "input.json", "extra"}, code: 2, usage: true},
+		{name: "empty path", args: []string{"asu", "prepare", "--version-code", "r33311-981c978eff", ""}, code: 2, usage: true},
+		{name: "asu without subcommand", args: []string{"asu"}, code: 2, usage: true},
+		{name: "asu help", args: []string{"asu", "--help"}, help: []string{"prepare"}},
+		{name: "prepare help", args: []string{"asu", "prepare", "--help"}, help: []string{"prepare"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			calls := 0
+			load := func(path string) (map[string]json.RawMessage, error) {
+				calls++
+				if tc.path == "" || path != tc.path {
+					t.Fatalf("unexpected loader path %q", path)
+				}
+				if tc.loadErr != nil {
+					return nil, tc.loadErr
+				}
+				return asuManifest(), nil
+			}
+			wantCalls := 0
+			if tc.path != "" {
+				wantCalls = 1
+			}
+			args := tc.args
+			outPath := ""
+			wantOut := tc.out
+			switch {
+			case tc.tempOut:
+				outPath = filepath.Join(t.TempDir(), "request.json")
+				args = append(append([]string{}, args...), "-o", outPath)
+				wantOut = success + "Wrote " + strconv.Quote(outPath) + ".\n"
+			case tc.existingOut:
+				outPath = filepath.Join(t.TempDir(), "request.json")
+				if werr := os.WriteFile(outPath, []byte("stale"), 0600); werr != nil {
+					t.Fatal(werr)
+				}
+				args = append(append([]string{}, args...), "-o", outPath)
+			}
+			code := runCLI(&stdout, &stderr, load, noAudit(t), args)
+			if code != tc.code || calls != wantCalls {
+				t.Fatalf("exit=%d calls=%d stderr=%q", code, calls, stderr.String())
+			}
+			switch {
+			case tc.usage:
+				assertUsage(t, stdout.String(), stderr.String())
+			case tc.help != nil:
+				assertHelp(t, stdout.String(), stderr.String(), tc.help...)
+			default:
+				if stderr.String() != tc.errOut {
+					t.Fatalf("stderr=%q want=%q", stderr.String(), tc.errOut)
+				}
+				if stdout.String() != wantOut {
+					t.Fatalf("stdout=%q want=%q", stdout.String(), wantOut)
+				}
+			}
+			if tc.tempOut {
+				written, rerr := os.ReadFile(outPath)
+				if rerr != nil {
+					t.Fatal(rerr)
+				}
+				if !bytes.Equal(written, body) {
+					t.Fatal("output file bytes differ from the request body")
+				}
+				info, serr := os.Stat(outPath)
+				if serr != nil {
+					t.Fatal(serr)
+				}
+				if info.Mode().Perm() != 0600 {
+					t.Fatalf("output file mode is %o, want 0600", info.Mode().Perm())
+				}
+			}
+			if tc.existingOut {
+				written, rerr := os.ReadFile(outPath)
+				if rerr != nil {
+					t.Fatal(rerr)
+				}
+				if string(written) != "stale" {
+					t.Fatal("existing output file must be left untouched")
+				}
+			}
+		})
+	}
+}
+
+// buildSyntheticImage gzips a synthetic MBR + SquashFS image with the
+// geometry the command output pins: boot 64 MiB type 0x0C at sector 8192,
+// rootfs 1 MiB type 0x83 at sector 147456, superblock declaring 4096 bytes,
+// stored file padded short of the declared rootfs end.
+func buildSyntheticImage(t *testing.T) (raw, gz []byte) {
+	t.Helper()
+	const rootfsOffset = 147456 * 512
+	raw = make([]byte, rootfsOffset+4096)
+	putEntry := func(slot int, start, size uint32, typ byte) {
+		entry := raw[446+16*slot : 446+16*slot+16]
+		entry[4] = typ
+		binary.LittleEndian.PutUint32(entry[8:12], start)
+		binary.LittleEndian.PutUint32(entry[12:16], size)
+	}
+	putEntry(0, 8192, 131072, 0x0C)
+	putEntry(1, 147456, 2048, 0x83)
+	raw[510], raw[511] = 0x55, 0xAA
+	sb := raw[rootfsOffset : rootfsOffset+96]
+	binary.LittleEndian.PutUint32(sb[0:4], 0x73717368) // "hsqs"
+	binary.LittleEndian.PutUint16(sb[28:30], 4)        // major version
+	binary.LittleEndian.PutUint64(sb[40:48], 4096)     // bytes used
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	if _, err := zw.Write(raw); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return raw, buf.Bytes()
+}
+
+func TestRunImageVerify(t *testing.T) {
+	const failure = "error: cannot verify image\n"
+	raw, gz := buildSyntheticImage(t)
+	fileSum := sha256.Sum256(gz)
+	fileDigest := hex.EncodeToString(fileSum[:])
+	wrongDigest := strings.Repeat("0", 64)
+
+	expected := func(path string) string {
+		return "Verified " + strconv.Quote(path) + ": gzip " + strconv.Itoa(len(gz)) + " bytes, expanded " + strconv.Itoa(len(raw)) + " bytes.\n" +
+			"Rootfs: 1 MiB (partition 1, type 0x83).\n" +
+			"SquashFS: v4, 4096 bytes used.\n" +
+			"Minimum target size: 76546048 bytes.\n" +
+			"Note: partition end exceeds stored image; padded rootfs is not corruption.\n" +
+			"Nothing was mounted or written.\n"
+	}
+
+	for _, tc := range []struct {
+		name    string
+		fixture func(t *testing.T) string // returns the image path to use
+		args    func(path string) []string
+		code    int
+		errOut  string                   // exact stderr
+		usage   bool                     // usage error: assertUsage
+		help    []string                 // help output: assertHelp with these names
+		wantOut func(path string) string // exact stdout when set
+	}{
+		{
+			name:    "success",
+			fixture: func(t *testing.T) string { return writeImageFile(t, gz, "image.img.gz") },
+			args:    func(path string) []string { return []string{"image", "verify", path} },
+			wantOut: expected,
+		},
+		{
+			name:    "sha256 of the stored file matches",
+			fixture: func(t *testing.T) string { return writeImageFile(t, gz, "image.img.gz") },
+			args:    func(path string) []string { return []string{"image", "verify", "--sha256", fileDigest, path} },
+			wantOut: expected,
+		},
+		{
+			name:    "sha256 mismatch",
+			fixture: func(t *testing.T) string { return writeImageFile(t, gz, "image.img.gz") },
+			args:    func(path string) []string { return []string{"image", "verify", "--sha256", wrongDigest, path} },
+			code:    1,
+			errOut:  failure,
+		},
+		{
+			name: "corrupt file",
+			fixture: func(t *testing.T) string {
+				return writeImageFile(t, []byte("plain synthetic text, not a gzip image"), "image.img.gz")
+			},
+			args:   func(path string) []string { return []string{"image", "verify", path} },
+			code:   1,
+			errOut: failure,
+		},
+		{
+			name:    "dash path after separator",
+			fixture: func(t *testing.T) string { return writeImageFile(t, gz, "-weird.img.gz") },
+			args:    func(path string) []string { return []string{"image", "verify", "--", path} },
+			wantOut: expected,
+		},
+		{
+			name:  "no path",
+			args:  func(string) []string { return []string{"image", "verify"} },
+			code:  2,
+			usage: true,
+		},
+		{
+			name:  "extra argument",
+			args:  func(string) []string { return []string{"image", "verify", "a.img.gz", "b.img.gz"} },
+			code:  2,
+			usage: true,
+		},
+		{
+			name:  "flag-like path",
+			args:  func(string) []string { return []string{"image", "verify", "-weird.img.gz"} },
+			code:  2,
+			usage: true,
+		},
+		{
+			name:  "image without subcommand",
+			args:  func(string) []string { return []string{"image"} },
+			code:  2,
+			usage: true,
+		},
+		{
+			name:  "zero max expand",
+			args:  func(string) []string { return []string{"image", "verify", "--max-expand-mib", "0", "a.img.gz"} },
+			code:  2,
+			usage: true,
+		},
+		{
+			name:  "negative max expand",
+			args:  func(string) []string { return []string{"image", "verify", "--max-expand-mib", "-5", "a.img.gz"} },
+			code:  2,
+			usage: true,
+		},
+		{
+			name: "max expand above int64 shift range",
+			args: func(string) []string {
+				return []string{"image", "verify", "--max-expand-mib", "9223372036854775807", "a.img.gz"}
+			},
+			code:  2,
+			usage: true,
+		},
+		{
+			name: "max expand above the upper bound",
+			args: func(string) []string {
+				return []string{"image", "verify", "--max-expand-mib", "8796093022208", "a.img.gz"}
+			},
+			code:  2,
+			usage: true,
+		},
+		{
+			name:    "max expand at the upper bound",
+			fixture: func(t *testing.T) string { return writeImageFile(t, gz, "image.img.gz") },
+			args: func(path string) []string {
+				return []string{"image", "verify", "--max-expand-mib", "8796093022207", path}
+			},
+			wantOut: expected,
+		},
+		{
+			name: "image help",
+			args: func(string) []string { return []string{"image", "--help"} },
+			help: []string{"verify"},
+		},
+		{
+			name: "verify help",
+			args: func(string) []string { return []string{"image", "verify", "--help"} },
+			help: []string{"verify"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			path := ""
+			if tc.fixture != nil {
+				path = tc.fixture(t)
+			}
+			code := runCLI(&stdout, &stderr, noLoad(t), noAudit(t), tc.args(path))
+			if code != tc.code {
+				t.Fatalf("exit=%d stderr=%q", code, stderr.String())
+			}
+			switch {
+			case tc.usage:
+				assertUsage(t, stdout.String(), stderr.String())
+			case tc.help != nil:
+				assertHelp(t, stdout.String(), stderr.String(), tc.help...)
+			default:
+				if stderr.String() != tc.errOut {
+					t.Fatalf("stderr=%q want=%q", stderr.String(), tc.errOut)
+				}
+				if tc.wantOut != nil && stdout.String() != tc.wantOut(path) {
+					t.Fatalf("stdout=%q want=%q", stdout.String(), tc.wantOut(path))
+				}
+				if tc.wantOut == nil && stdout.Len() != 0 {
+					t.Fatalf("unexpected stdout=%q", stdout.String())
+				}
+			}
+		})
+	}
+}
+
+func writeImageFile(t *testing.T, content []byte, name string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(path, content, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }

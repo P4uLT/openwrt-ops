@@ -2,8 +2,8 @@
 
 This page describes the upstream ASU HTTP service and the behavior verified
 against it on 2026-12-03 with one approved build. It is reference material
-for planning future CLI features; the `openwrt-ops` CLI does not currently
-submit builds, download images, or flash devices.
+for the service and the implemented offline CLI support. The `openwrt-ops`
+CLI does not submit builds, download images, or flash devices.
 
 ## Service and contract
 
@@ -107,6 +107,30 @@ These checks prove structure and transfer integrity. They do not prove boot
 behavior, overlay function, package correctness inside the image, or device
 compatibility. Installation and first boot need their own approval and
 verification; this repository does not automate them.
+
+## CLI support
+
+The `openwrt-ops` CLI implements the offline parts of this workflow. It does
+not submit builds, poll the service, download images, or flash devices.
+
+- `asu prepare <manifest.json> --version-code <rev> [--filesystem <name>] [-o request.json]`
+  renders the exact request body from a validated public manifest, prints
+  the build endpoint and the SHA-256 of the request bytes, and sends
+  nothing. The revision guard is required input; the CLI will not fetch
+  one. `--filesystem` defaults to `squashfs`. `-o` writes the body to a
+  new file only and refuses to overwrite.
+- `image verify [--sha256 <hex>] [--max-expand-mib <n>] <image.img.gz>`
+  implements the structural checks on a regular local file: bounded gzip
+  expansion with a CRC check, DOS/MBR parsing, and the SquashFS superblock
+  at the rootfs partition. It optionally compares the SHA-256 of the stored
+  gzip bytes against `--sha256`. Comparing the reported size against the
+  service response and supplying its SHA-256 with `--sha256` remain manual
+  steps. `--max-expand-mib` defaults to 1536 MiB; non-positive values are
+  rejected. A partition end beyond the stored file is reported as padding,
+  not corruption.
+
+Network operations — submit, status, download — remain unimplemented and
+need their own approval, specification, and verification.
 
 ## Sources
 

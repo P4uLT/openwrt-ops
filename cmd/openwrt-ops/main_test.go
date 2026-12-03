@@ -711,6 +711,18 @@ func TestRunImageVerify(t *testing.T) {
 			usage: true,
 		},
 		{
+			name:  "zero max expand",
+			args:  func(string) []string { return []string{"image", "verify", "--max-expand-mib", "0", "a.img.gz"} },
+			code:  2,
+			usage: true,
+		},
+		{
+			name:  "negative max expand",
+			args:  func(string) []string { return []string{"image", "verify", "--max-expand-mib", "-5", "a.img.gz"} },
+			code:  2,
+			usage: true,
+		},
+		{
 			name: "image help",
 			args: func(string) []string { return []string{"image", "--help"} },
 			help: []string{"verify"},

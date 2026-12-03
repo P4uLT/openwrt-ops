@@ -53,6 +53,11 @@ func newImageVerifyCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// The bound is a safety knob: a non-positive value must not
+			// silently fall back to the loosest default.
+			if maxExpandMiB < 1 {
+				return usageError{errors.New("--max-expand-mib must be at least 1")}
+			}
 			opts := imageverify.Options{
 				ExpectedSHA256: expected,
 				MaxExpandBytes: maxExpandMiB << 20,

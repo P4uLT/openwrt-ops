@@ -78,6 +78,10 @@ To use the tool, start with the commands above, the
 [firmware review method](docs/firmware-review.md). These describe current
 behavior, evidence requirements, and limits.
 
+The [ASU build service reference](docs/asu-build-service.md) records the
+upstream build contract and image-verification methods verified on 2026-12-03.
+It describes the upstream service, not an implemented CLI feature.
+
 For a worked example, see the
 [minimal RPi4 firmware review](examples/rpi4/firmware-review.md). The
 [public manifest](firmware/argon.json) requests only `luci-ssl`,

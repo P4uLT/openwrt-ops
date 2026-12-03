@@ -45,5 +45,5 @@ the command for a real backup.
 
 - [Review project status](../../README.md#status) to see what the audit does
   not prove.
-- [Review the roadmap](../roadmap.md#native-backup-audit) to see the remaining
-  qualification work.
+- [Review the migration boundary](../firmware-review.md#separate-configuration-migration)
+  before selecting settings for reuse. The audit does not implement migration.

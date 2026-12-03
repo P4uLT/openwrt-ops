@@ -71,6 +71,41 @@ and anomalies. It never prints member contents. See the
 [runbook](docs/runbooks/audit-openwrt-backup.md) for handling a real backup;
 `task backup:audit` checks only the committed synthetic fixture.
 
+## Preparing an ASU request
+
+Render the exact Attended Sysupgrade build request for the public manifest
+without sending it:
+
+```sh
+MISE_OFFLINE=1 mise exec -- go run ./cmd/openwrt-ops asu prepare \
+  firmware/argon.json --version-code r33311-981c978eff
+```
+
+`--version-code` is required: the CLI never fetches the current revision and
+will not invent a guard. `--filesystem` selects the root filesystem (default
+`squashfs`). The command prints the build endpoint, the SHA-256 of the exact
+request bytes, and `Nothing was sent.` — it performs no network requests.
+Use `-o <path>` to write the body to a new file; an existing file is refused,
+never overwritten. Submitting the request is a separate manual step the CLI
+does not automate.
+
+## Verifying an image offline
+
+Check a downloaded image before any installation, on a regular local file:
+
+```sh
+MISE_OFFLINE=1 mise exec -- go run ./cmd/openwrt-ops image verify \
+  private/<name>.img.gz
+```
+
+The command expands the gzip stream under a size bound, parses the DOS/MBR
+partition table, and checks the SquashFS superblock at the rootfs partition.
+A stored file shorter than the declared partition end is reported as padding,
+not corruption; the printed minimum target size comes from the partition
+table. Use `--sha256 <hex>` to compare against the stored file's bytes: a
+match proves transfer integrity, not authenticity. Nothing is mounted or
+written.
+
 ## Documentation and example
 
 To use the tool, start with the commands above, the
@@ -80,7 +115,8 @@ behavior, evidence requirements, and limits.
 
 The [ASU build service reference](docs/asu-build-service.md) records the
 upstream build contract and image-verification methods verified on 2026-12-03.
-It describes the upstream service, not an implemented CLI feature.
+The CLI implements the offline parts of that workflow — request preparation
+and image verification — and does not submit builds or download images.
 
 For a worked example, see the
 [minimal RPi4 firmware review](examples/rpi4/firmware-review.md). The

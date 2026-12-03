@@ -117,3 +117,23 @@ verification; this repository does not automate them.
 All service behavior above was verified against the live service on
 2026-12-03 with one approved build for the `bcm27xx/bcm2711` `rpi-4` profile;
 revalidate before relying on it for another release or profile.
+
+## CLI support
+
+The `openwrt-ops` CLI implements the offline parts of this workflow. It does
+not submit builds, poll the service, download images, or flash devices.
+
+- `asu prepare <manifest.json> --version-code <rev> [-o request.json]`
+  renders the exact request body from a validated public manifest, prints
+  the build endpoint and the SHA-256 of the request bytes, and sends
+  nothing. The revision guard is required input; the CLI will not fetch
+  one. `-o` writes the body to a new file only and refuses to overwrite.
+- `image verify [--sha256 <hex>] [--max-expand-mib <n>] <image.img.gz>`
+  runs the offline checks above on a regular local file: an optional
+  SHA-256 of the stored gzip bytes, bounded gzip expansion with a CRC
+  check, DOS/MBR parsing, and the SquashFS superblock at the rootfs
+  partition. A partition end beyond the stored file is reported as
+  padding, not corruption.
+
+Network operations — submit, status, download — remain unimplemented and
+need their own approval, specification, and verification.

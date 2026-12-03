@@ -29,10 +29,12 @@ The request body schema is `BuildRequest`. Required fields: `version`,
 | `profile` | string | Device profile, the ImageBuilder `PROFILE`. |
 | `packages` | list of strings | Additions when `diff_packages` is false; the absolute set when true. |
 | `diff_packages` | boolean, defaults to false | With true, packages outside the list are removed; the schema warns this can brick devices. Keep false to retain default packages. |
-| `rootfs_size_mb` | integer 1–1024, optional | Root filesystem partition size request. A request value is not proof of produced geometry; verify the image. |
-| `filesystem` | enum, optional | One of `squashfs`, `ext4`, `ubifs`, `erofs`, `jffs2`, `jffs2-nand`, `targz`, `cpiogz`. The schema notes the selector needs ImageBuilder support (OpenWrt PR #23425). |
-| `defaults` | string up to 40960 bytes, optional | First-boot script; the schema marks the feature as possibly dropped. |
-| `repositories`, `repository_keys`, `repositories_mode` | optional | Additional package repositories and their trust. |
+| `rootfs_size_mb` | integer 1–1024 or null, optional | Root filesystem partition size request. A request value is not proof of produced geometry; verify the image. |
+| `filesystem` | enum or null, optional | One of `squashfs`, `ext4`, `ubifs`, `erofs`, `jffs2`, `jffs2-nand`, `targz`, `cpiogz`. The schema notes the selector needs ImageBuilder support (OpenWrt PR #23425). |
+| `defaults` | string or null, optional; `maxLength: 40960` | First-boot script. The schema description also states a 40960-byte input-file limit and warns the feature might be dropped. |
+| `repositories` | object mapping names to HTTP(S) URLs, optional; defaults to `{}` | Additional package repositories. |
+| `repository_keys` | list of strings, optional; defaults to `[]` | Verification keys for those repositories. |
+| `repositories_mode` | `append` or `replace`, optional; defaults to `replace` | Used when `repositories` is non-empty. `append` merges repositories; `replace` replaces the ImageBuilder repositories entirely. |
 
 ## Observed request lifecycle
 
@@ -49,21 +51,23 @@ not a guaranteed contract.
    `sysupgrade`), `size`, and `sha256`. The response also provides
    `bin_dir`; artifacts are stored at `/store/{bin_dir}/{name}`.
 
-Operational rules the lifecycle implies:
+Before submission, obtain explicit approval for the exact request and its
+status checks. The request may be publicly observable on the shared service.
+Send only fields you intend to publish; never include private configuration.
+
+For an approved submission:
 
 - Submit once, then poll. Do not resubmit to "retry"; a 202 already accepted
   the request. Treat an ambiguous transport result as unknown and inspect the
   saved response before any further request.
-- The request may be publicly observable on the shared service. Send only
-  fields you intend to publish; never include private configuration.
 
 ## Select the artifact explicitly
 
 In the verified 2026-12-03 build, `filesystem: "squashfs"` was echoed and
 forwarded to the ImageBuilder (`ROOTFS_FILESYSTEM=squashfs` in `build_cmd`),
-but the service reported and generated both SquashFS and ext4 images. A
-filesystem selector is therefore a build preference, not a filter of the
-result. When consuming the response:
+but the service reported and generated both SquashFS and ext4 images. The
+selector did not exclude other variants in that observation; exclusivity
+is not established for other builds. When consuming the response:
 
 - Select exactly one image by both `filesystem` and `type`. Never take the
   first entry of `images`.
@@ -74,8 +78,8 @@ result. When consuming the response:
 
 - `sha256` in the response is reported by the same service that produced the
   image. Matching it verifies the transfer, not authenticity. The verified
-  custom build provided no signature; only stock release images publish
-  signed checksums. Do not use stock-image checksums for a custom build.
+  custom build provided no signature; stock release images publish signed
+  checksums. Do not use stock-image checksums for a custom build.
 - Downloads from the service can be slow. Budget a total time limit larger
   than the transfer, and persist progress and response headers during the
   transfer, not only at completion. In the verified session a 180-second
@@ -98,15 +102,15 @@ only local regular files; no mounting or device writes:
 4. Read the filesystem superblock at the rootfs partition offset. SquashFS
    images start with magic `hsqs` (0x73717368), major version 4.
 5. Record the minimum target size from the partition table. A SquashFS
-   image stores the partition table with padding: the stored file can be
-   much shorter than the declared partition end. In the verified image the
-   table declared 1096 MiB while the file was 79 MiB. That is not corruption;
-   the write target must still be at least the declared minimum.
+   disk image can be shorter than its declared partition end. In the
+   verified image the table declared 1096 MiB while the expanded image was
+   about 79 MiB. That padding is not corruption; the write target must still
+   be at least the declared minimum.
 
-These checks prove structure and transfer integrity. They do not prove boot
-behavior, overlay function, package correctness inside the image, or device
-compatibility. Installation and first boot need their own approval and
-verification; this repository does not automate them.
+These checks verify structure and transfer integrity against the service
+digest. They do not prove boot behavior, overlay function, package correctness
+inside the image, or device compatibility. Installation and first boot need
+their own approval and verification; this repository does not automate them.
 
 ## CLI support
 
@@ -118,16 +122,25 @@ not submit builds, poll the service, download images, or flash devices.
   the build endpoint and the SHA-256 of the request bytes, and sends
   nothing. The revision guard is required input; the CLI will not fetch
   one. `--filesystem` defaults to `squashfs`. `-o` writes the body to a
-  new file only and refuses to overwrite.
+  new file only and refuses to overwrite. Without `-o`, the body is not
+  printed or saved. The manifest must match the repository's RPi4 contract;
+  the CLI adds `version_code` and `filesystem` but does not support the
+  service's custom repositories or first-boot script fields.
 - `image verify [--sha256 <hex>] [--max-expand-mib <n>] <image.img.gz>`
-  implements the structural checks on a regular local file: bounded gzip
-  expansion with a CRC check, DOS/MBR parsing, and the SquashFS superblock
-  at the rootfs partition. It optionally compares the SHA-256 of the stored
+  accepts a regular local gzip file up to 1 GiB. It checks bounded gzip
+  expansion with a CRC check, ordered and non-overlapping DOS/MBR partitions
+  with no empty slots between table entries, exactly one type-`0x83` rootfs
+  partition, and a SquashFS v4 superblock whose declared data fits in the
+  partition and expanded image. It does not verify ext4 or the other
+  filesystem selectors accepted by `asu prepare`. It optionally compares
+  the SHA-256 of the stored
   gzip bytes against `--sha256`. Comparing the reported size against the
   service response and supplying its SHA-256 with `--sha256` remain manual
-  steps. `--max-expand-mib` defaults to 1536 MiB; non-positive values are
-  rejected. A partition end beyond the stored file is reported as padding,
-  not corruption.
+  steps. Without `--sha256`, no comparison with an expected digest occurs.
+  `--max-expand-mib` defaults to 1536 MiB and accepts integers from 1 through
+  8796093022207; values outside that range are rejected. A partition end
+  beyond the expanded image is reported as padding, not corruption, if the
+  structural checks pass.
 
 Network operations — submit, status, download — remain unimplemented and
 need their own approval, specification, and verification.
@@ -138,6 +151,7 @@ need their own approval, specification, and verification.
 - ASU service: <https://sysupgrade.openwrt.org/>
 - Filesystem selector prerequisite: OpenWrt PR #23425
 
-All service behavior above was verified against the live service on
-2026-12-03 with one approved build for the `bcm27xx/bcm2711` `rpi-4` profile;
-revalidate before relying on it for another release or profile.
+The service observations above came from one approved build on 2026-12-03
+for the `bcm27xx/bcm2711` `rpi-4` profile. The field definitions come from the
+OpenAPI document retrieved that day. Revalidate before relying on them for
+another release or profile.

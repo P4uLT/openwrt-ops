@@ -19,8 +19,16 @@ and planning recovery for upstream OpenWrt routers.
 
 ## Install
 
-Review `mise.toml`, then run `mise install` from the repository root to install
-the pinned Go and Task versions. The first install may need network access.
+Review `mise.toml` and `go.mod`, then run these commands from the repository
+root to install the pinned Go and Task versions and cache the Go modules:
+
+```sh
+mise install
+mise exec -- go mod download
+```
+
+Both commands may need network access. Complete this setup before running
+the offline checks; those checks refuse to download missing modules.
 
 ## Quickstart
 
@@ -31,8 +39,9 @@ MISE_OFFLINE=1 mise exec -- task verify
 ```
 
 This checks Go formatting, runs `go vet` and the unit tests, builds the
-static binary, and validates `firmware/argon.json`. A successful validation
-reports that the manifest matches the local contract.
+static binary, validates `firmware/argon.json`, and audits the committed
+synthetic backup fixture. A successful validation reports that the manifest
+matches the local contract; the fixture audit does not qualify a real backup.
 
 To run just the candidate check:
 
@@ -59,11 +68,14 @@ carries no stamp and reports `dev`.
 
 ## Auditing a native backup
 
-The CLI also audits native OpenWrt configuration backups offline:
+After `task verify` or `task build:bin`, use the built CLI to audit a native
+OpenWrt configuration backup offline:
 
 ```sh
-MISE_OFFLINE=1 mise exec -- go run ./cmd/openwrt-ops audit private/<name>.tar.gz
+./build/openwrt-ops audit private/BACKUP_NAME.tar.gz
 ```
+
+Replace `BACKUP_NAME` with the name of your local backup.
 
 The audit inventories a `.tar.gz` from LuCI or `sysupgrade -b` without
 extracting it, reporting file counts, DHCP sections, sensitive-member flags,
@@ -73,42 +85,52 @@ and anomalies. It never prints member contents. See the
 
 ## Preparing an ASU request
 
-Render the exact Attended Sysupgrade build request for the public manifest
-without sending it:
+With the CLI built as above, prepare and save the exact Attended Sysupgrade
+build request for the public manifest without sending it:
 
 ```sh
-MISE_OFFLINE=1 mise exec -- go run ./cmd/openwrt-ops asu prepare \
-  firmware/argon.json --version-code <revision-code>
+mkdir -p private
+./build/openwrt-ops asu prepare firmware/argon.json \
+  --version-code REVISION_CODE -o private/asu-request.json
 ```
 
-Replace `<revision-code>` with the revision of the release being targeted;
-a mismatch fails the build rather than producing another revision.
+Replace `REVISION_CODE` with the revision of the release being targeted;
+a mismatch makes a later service build fail rather than producing another
+revision. Preparation alone does not check the revision against the service.
 `--version-code` is required: the CLI never fetches the current revision and
 will not invent a guard. `--filesystem` selects the root filesystem (default
 `squashfs`). The command prints the build endpoint, the SHA-256 of the exact
 request bytes, and `Nothing was sent.` — it performs no network requests.
-Use `-o <path>` to write the body to a new file; an existing file is refused,
-never overwritten. Submitting the request is a separate manual step the CLI
-does not automate.
+`-o` writes the body to a new file; an existing file is refused, never
+overwritten. Without `-o`, the command prints only the endpoint and digest,
+not the request body. Submitting the request requires separate approval;
+the CLI does not automate it.
 
 ## Verifying an image offline
 
-Check a downloaded image before any installation, on a regular local file:
+With the CLI built as above, check a downloaded image before any
+installation. Only regular local gzip files containing a DOS/MBR image
+with a SquashFS rootfs are supported:
 
 ```sh
-MISE_OFFLINE=1 mise exec -- go run ./cmd/openwrt-ops image verify \
-  private/<name>.img.gz
+./build/openwrt-ops image verify private/IMAGE_NAME.img.gz
 ```
 
-The command expands the gzip stream under the `--max-expand-mib` size bound
-(default 1536 MiB), parses the DOS/MBR partition table, and checks the SquashFS
-superblock at the rootfs partition.
-A stored file shorter than the declared partition end is reported as padding,
-not corruption; the printed minimum target size comes from the partition
-table. Use `--sha256 <hex>` to compare against the stored file's bytes: a
-match proves transfer integrity, not authenticity. Nothing is mounted or
-written. These checks prove structure and transfer integrity only, not boot,
-overlay, package contents, or device compatibility.
+Replace `IMAGE_NAME` with the name of your downloaded image.
+
+The command accepts compressed files up to 1 GiB and expands the gzip stream
+under the `--max-expand-mib` bound (default 1536 MiB). It checks gzip integrity,
+the DOS/MBR partition table, and the SquashFS superblock at the rootfs partition.
+If the expanded image is shorter than the declared partition end, that is
+reported as padding, not corruption, provided the structural checks pass.
+The printed minimum target size comes from the partition table.
+
+Add `--sha256 EXPECTED_SHA256`, replacing `EXPECTED_SHA256` with the expected
+64-digit hexadecimal digest of the compressed file. A match verifies
+transfer integrity against that digest, not authenticity. Without the flag,
+no comparison with an expected digest occurs. Nothing is mounted or written.
+These checks do not prove boot, overlay, package contents, or device
+compatibility.
 
 ## Documentation and example
 

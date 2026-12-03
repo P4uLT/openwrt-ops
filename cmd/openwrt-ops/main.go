@@ -118,6 +118,6 @@ func renderAudit(stdout io.Writer, path string, f backupaudit.Findings) {
 }
 
 func main() {
-	load := manifest.NewLoader(manifest.DefaultValidator()).Load
+	load := manifest.NewLoader().Load
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, load, backupaudit.Inventory))
 }

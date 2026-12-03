@@ -12,7 +12,7 @@ import (
 const validJSON = `{"distro":"openwrt","version":"25.12.6","target":"bcm27xx/bcm2711","profile":"rpi-4","rootfs_size_mb":1024,"diff_packages":false,"packages":["luci","kmod-usb-net-rtl8152"]}`
 
 func TestLoader(t *testing.T) {
-	loader := NewLoader(DefaultValidator())
+	loader := NewLoader()
 	t.Run("candidate", func(t *testing.T) {
 		if data, err := loader.Load("../../firmware/argon.json"); err != nil || len(data) != 7 {
 			t.Fatalf("expected seven validated fields, got %d: %v", len(data), err)
@@ -60,8 +60,7 @@ func TestLoader(t *testing.T) {
 	})
 }
 
-func TestDefaultValidator(t *testing.T) {
-	validator := DefaultValidator()
+func TestValidateManifest(t *testing.T) {
 	for _, tc := range []struct{ name, field, value string }{
 		{"valid", "", ""},
 		{"missing field", "target", ""},
@@ -105,7 +104,7 @@ func TestDefaultValidator(t *testing.T) {
 			case tc.field != "":
 				delete(data, tc.field)
 			}
-			err := validator.Validate(data)
+			err := ValidateManifest(data)
 			if tc.field == "" {
 				if err != nil {
 					t.Fatalf("valid fixture: %v", err)

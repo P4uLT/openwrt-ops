@@ -14,33 +14,12 @@ import (
 
 var ErrManifest = errors.New("invalid firmware manifest")
 
-type ManifestRule interface {
-	Check(map[string]json.RawMessage) error
-}
-
-type ruleFunc func(map[string]json.RawMessage) error
-
-func (f ruleFunc) Check(data map[string]json.RawMessage) error { return f(data) }
-
-type Validator struct {
-	rules []ManifestRule
-}
-
-func NewValidator(rules ...ManifestRule) *Validator {
-	return &Validator{rules: append([]ManifestRule(nil), rules...)}
-}
-
-func DefaultValidator() *Validator {
-	return NewValidator(
-		ruleFunc(checkFields), ruleFunc(checkIdentity), ruleFunc(checkVersion),
-		ruleFunc(checkRootfs), ruleFunc(checkDefaults), ruleFunc(checkPackages),
-		ruleFunc(checkUniquePackages),
-	)
-}
-
-func (v *Validator) Validate(data map[string]json.RawMessage) error {
-	for _, rule := range v.rules {
-		if err := rule.Check(data); err != nil {
+func ValidateManifest(data map[string]json.RawMessage) error {
+	for _, check := range []func(map[string]json.RawMessage) error{
+		checkFields, checkIdentity, checkVersion, checkRootfs,
+		checkDefaults, checkPackages, checkUniquePackages,
+	} {
+		if err := check(data); err != nil {
 			return err
 		}
 	}
@@ -130,12 +109,10 @@ func checkUniquePackages(data map[string]json.RawMessage) error {
 
 const maxManifestBytes = 1 << 20
 
-type Loader struct {
-	validator *Validator
-}
+type Loader struct{}
 
-func NewLoader(validator *Validator) *Loader {
-	return &Loader{validator: validator}
+func NewLoader() *Loader {
+	return &Loader{}
 }
 
 func (l *Loader) Load(path string) (map[string]json.RawMessage, error) {
@@ -160,7 +137,7 @@ func (l *Loader) Load(path string) (map[string]json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := l.validator.Validate(data); err != nil {
+	if err := ValidateManifest(data); err != nil {
 		return nil, err
 	}
 	return data, nil

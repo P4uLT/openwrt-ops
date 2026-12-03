@@ -147,6 +147,34 @@ func TestRunValidate(t *testing.T) {
 	})
 }
 
+// TestRunVersion pins the root's version surface: --version exits 0 and
+// prints a non-empty line naming the command and the in-code default.
+func TestRunVersion(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{name: "long flag", args: []string{"--version"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := runCLI(&stdout, &stderr, noLoad(t), noAudit(t), tc.args)
+			if code != 0 {
+				t.Fatalf("exit=%d stderr=%q", code, stderr.String())
+			}
+			out := stdout.String()
+			if out == "" {
+				t.Fatal("expected version output on stdout, got none")
+			}
+			for _, want := range []string{"openwrt-ops", "version", "dev"} {
+				if !strings.Contains(out, want) {
+					t.Fatalf("version output must contain %q, got %q", want, out)
+				}
+			}
+		})
+	}
+}
+
 func testFindings() backupaudit.Findings {
 	return backupaudit.Findings{
 		RegularFiles: 10,

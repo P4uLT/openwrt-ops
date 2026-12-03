@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+
+version: '3'
+
+tasks:
+  firmware:validate:
+    desc: Validate the Raspberry Pi 4 candidate locally
+    cmd: >-
+      env {{.GO_OFFLINE}} go run ./cmd/openwrt-ops validate
+      firmware/argon.json
+
+  backup:audit:
+    desc: Audit the committed synthetic backup fixture locally
+    cmd: >-
+      env {{.GO_OFFLINE}} go run ./cmd/openwrt-ops audit
+      internal/backupaudit/testdata/synthetic-backup.tar.gz

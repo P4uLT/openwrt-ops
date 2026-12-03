@@ -23,6 +23,7 @@ func (e usageError) Unwrap() error { return e.err }
 func newRootCmd(load func(string) (map[string]json.RawMessage, error), audit func(string) (backupaudit.Findings, error)) *cobra.Command {
 	root := &cobra.Command{
 		Use:           "openwrt-ops",
+		Version:       version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {

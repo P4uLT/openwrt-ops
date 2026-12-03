@@ -1,41 +1,34 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+
 version: '3'
 
 vars:
   GO_OFFLINE: >-
     GOENV=off GOWORK=off GOTOOLCHAIN=local GOPROXY=off
     GONOPROXY=none GOSUMDB=off GOFLAGS=-mod=readonly
+  VERSION:
+    sh: git describe --tags --always --dirty
+
+includes:
+  go: .taskfiles/go.yml
+  build: .taskfiles/build.yml
+  cli:
+    taskfile: .taskfiles/cli.yml
+    flatten: true
 
 tasks:
   default:
     desc: List available tasks
     cmd: task --list
 
-  deps:
-    desc: Check Go module metadata without rewriting files
-    cmd: env {{.GO_OFFLINE}} go mod tidy -diff
-
-  firmware:validate:
-    desc: Validate the Raspberry Pi 4 candidate locally
-    cmd: >-
-      env {{.GO_OFFLINE}} go run ./cmd/openwrt-ops validate
-      firmware/argon.json
-
-  backup:audit:
-    desc: Audit the committed synthetic backup fixture locally
-    cmd: >-
-      env {{.GO_OFFLINE}} go run ./cmd/openwrt-ops audit
-      internal/backupaudit/testdata/synthetic-backup.tar.gz
-
   verify:
-    desc: Check formatting, run Go tests, and validate the manifest and fixture
+    desc: >-
+      Check formatting, run Go tests, build the binary, and validate the
+      manifest and fixture
     cmds:
-      - |
-        files=$(gofmt -l cmd internal) || exit $?
-        if [ -n "$files" ]; then
-          printf 'Unformatted Go files:\n%s\n' "$files" >&2
-          exit 1
-        fi
-      - env {{.GO_OFFLINE}} go vet ./cmd/... ./internal/...
-      - env {{.GO_OFFLINE}} go test -count=1 ./cmd/... ./internal/...
+      - task: go:fmt-check
+      - task: go:vet
+      - task: go:test
+      - task: build:bin
       - task: firmware:validate
       - task: backup:audit

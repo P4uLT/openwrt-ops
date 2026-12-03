@@ -28,9 +28,9 @@ After setup, run the checks without downloading tools or modules:
 MISE_OFFLINE=1 mise exec -- task verify
 ```
 
-This checks Go formatting, runs `go vet` and the unit tests, and validates
-`firmware/argon.json`. A successful validation reports that the manifest
-matches the local contract.
+This checks Go formatting, runs `go vet` and the unit tests, builds the
+static binary, and validates `firmware/argon.json`. A successful validation
+reports that the manifest matches the local contract.
 
 To run just the candidate check:
 
@@ -40,6 +40,20 @@ MISE_OFFLINE=1 mise exec -- task firmware:validate
 
 An installed `openwrt-ops` binary can also check a manifest directly with
 `openwrt-ops validate firmware/argon.json`.
+
+## Building the binary
+
+Build a static, version-stamped binary without network access:
+
+```sh
+MISE_OFFLINE=1 mise exec -- task build:bin
+```
+
+This writes `build/openwrt-ops` stamped with the output of `git describe
+--tags --always --dirty`, so `./build/openwrt-ops --version` reports the
+built revision instead of the unstamped default `dev`. To install the CLI
+into the Go bin directory, run `task build:install`; an installed binary
+carries no stamp and reports `dev`.
 
 ## Auditing a native backup
 

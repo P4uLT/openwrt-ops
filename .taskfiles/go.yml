@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+
+version: '3'
+
+tasks:
+  deps:
+    desc: Check Go module metadata without rewriting files
+    cmd: env {{.GO_OFFLINE}} go mod tidy -diff
+
+  fmt-check:
+    desc: Check Go formatting without rewriting files
+    cmds:
+      - |
+        files=$(gofmt -l cmd internal) || exit $?
+        if [ -n "$files" ]; then
+          printf 'Unformatted Go files:\n%s\n' "$files" >&2
+          exit 1
+        fi
+
+  vet:
+    desc: Run go vet on the project packages
+    cmd: env {{.GO_OFFLINE}} go vet ./cmd/... ./internal/...
+
+  test:
+    desc: Run the unit tests once
+    cmd: env {{.GO_OFFLINE}} go test -count=1 ./cmd/... ./internal/...

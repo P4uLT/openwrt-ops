@@ -2,6 +2,10 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -588,4 +592,170 @@ func TestRunASUPrepare(t *testing.T) {
 			}
 		})
 	}
+}
+
+// buildSyntheticImage gzips a synthetic MBR + SquashFS image with the
+// geometry the command output pins: boot 64 MiB type 0x0C at sector 8192,
+// rootfs 1 MiB type 0x83 at sector 147456, superblock declaring 4096 bytes,
+// stored file padded short of the declared rootfs end.
+func buildSyntheticImage(t *testing.T) (raw, gz []byte) {
+	t.Helper()
+	const rootfsOffset = 147456 * 512
+	raw = make([]byte, rootfsOffset+4096)
+	putEntry := func(slot int, start, size uint32, typ byte) {
+		entry := raw[446+16*slot : 446+16*slot+16]
+		entry[4] = typ
+		binary.LittleEndian.PutUint32(entry[8:12], start)
+		binary.LittleEndian.PutUint32(entry[12:16], size)
+	}
+	putEntry(0, 8192, 131072, 0x0C)
+	putEntry(1, 147456, 2048, 0x83)
+	raw[510], raw[511] = 0x55, 0xAA
+	sb := raw[rootfsOffset : rootfsOffset+96]
+	binary.LittleEndian.PutUint32(sb[0:4], 0x73717368) // "hsqs"
+	binary.LittleEndian.PutUint16(sb[28:30], 4)        // major version
+	binary.LittleEndian.PutUint64(sb[40:48], 4096)     // bytes used
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	if _, err := zw.Write(raw); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return raw, buf.Bytes()
+}
+
+func TestRunImageVerify(t *testing.T) {
+	const failure = "error: cannot verify image\n"
+	raw, gz := buildSyntheticImage(t)
+	fileSum := sha256.Sum256(gz)
+	fileDigest := hex.EncodeToString(fileSum[:])
+	wrongDigest := strings.Repeat("0", 64)
+
+	expected := func(path string) string {
+		return "Verified " + strconv.Quote(path) + ": gzip " + strconv.Itoa(len(gz)) + " bytes, expanded " + strconv.Itoa(len(raw)) + " bytes.\n" +
+			"Rootfs: 1 MiB (partition 1, type 0x83).\n" +
+			"SquashFS: v4, 4096 bytes used.\n" +
+			"Minimum target size: 76546048 bytes.\n" +
+			"Note: partition end exceeds stored image; padded rootfs is not corruption.\n" +
+			"Nothing was mounted or written.\n"
+	}
+
+	for _, tc := range []struct {
+		name    string
+		fixture func(t *testing.T) string // returns the image path to use
+		args    func(path string) []string
+		code    int
+		errOut  string                   // exact stderr
+		usage   bool                     // usage error: assertUsage
+		help    []string                 // help output: assertHelp with these names
+		wantOut func(path string) string // exact stdout when set
+	}{
+		{
+			name:    "success",
+			fixture: func(t *testing.T) string { return writeImageFile(t, gz, "image.img.gz") },
+			args:    func(path string) []string { return []string{"image", "verify", path} },
+			wantOut: expected,
+		},
+		{
+			name:    "sha256 of the stored file matches",
+			fixture: func(t *testing.T) string { return writeImageFile(t, gz, "image.img.gz") },
+			args:    func(path string) []string { return []string{"image", "verify", "--sha256", fileDigest, path} },
+			wantOut: expected,
+		},
+		{
+			name:    "sha256 mismatch",
+			fixture: func(t *testing.T) string { return writeImageFile(t, gz, "image.img.gz") },
+			args:    func(path string) []string { return []string{"image", "verify", "--sha256", wrongDigest, path} },
+			code:    1,
+			errOut:  failure,
+		},
+		{
+			name: "corrupt file",
+			fixture: func(t *testing.T) string {
+				return writeImageFile(t, []byte("plain synthetic text, not a gzip image"), "image.img.gz")
+			},
+			args:   func(path string) []string { return []string{"image", "verify", path} },
+			code:   1,
+			errOut: failure,
+		},
+		{
+			name:    "dash path after separator",
+			fixture: func(t *testing.T) string { return writeImageFile(t, gz, "-weird.img.gz") },
+			args:    func(path string) []string { return []string{"image", "verify", "--", path} },
+			wantOut: expected,
+		},
+		{
+			name:  "no path",
+			args:  func(string) []string { return []string{"image", "verify"} },
+			code:  2,
+			usage: true,
+		},
+		{
+			name:  "extra argument",
+			args:  func(string) []string { return []string{"image", "verify", "a.img.gz", "b.img.gz"} },
+			code:  2,
+			usage: true,
+		},
+		{
+			name:  "flag-like path",
+			args:  func(string) []string { return []string{"image", "verify", "-weird.img.gz"} },
+			code:  2,
+			usage: true,
+		},
+		{
+			name:  "image without subcommand",
+			args:  func(string) []string { return []string{"image"} },
+			code:  2,
+			usage: true,
+		},
+		{
+			name: "image help",
+			args: func(string) []string { return []string{"image", "--help"} },
+			help: []string{"verify"},
+		},
+		{
+			name: "verify help",
+			args: func(string) []string { return []string{"image", "verify", "--help"} },
+			help: []string{"verify"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			path := ""
+			if tc.fixture != nil {
+				path = tc.fixture(t)
+			}
+			code := runCLI(&stdout, &stderr, noLoad(t), noAudit(t), tc.args(path))
+			if code != tc.code {
+				t.Fatalf("exit=%d stderr=%q", code, stderr.String())
+			}
+			switch {
+			case tc.usage:
+				assertUsage(t, stdout.String(), stderr.String())
+			case tc.help != nil:
+				assertHelp(t, stdout.String(), stderr.String(), tc.help...)
+			default:
+				if stderr.String() != tc.errOut {
+					t.Fatalf("stderr=%q want=%q", stderr.String(), tc.errOut)
+				}
+				if tc.wantOut != nil && stdout.String() != tc.wantOut(path) {
+					t.Fatalf("stdout=%q want=%q", stdout.String(), tc.wantOut(path))
+				}
+				if tc.wantOut == nil && stdout.Len() != 0 {
+					t.Fatalf("unexpected stdout=%q", stdout.String())
+				}
+			}
+		})
+	}
+}
+
+func writeImageFile(t *testing.T, content []byte, name string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(path, content, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }

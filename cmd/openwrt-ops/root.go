@@ -39,7 +39,7 @@ func newRootCmd(load func(string) (map[string]json.RawMessage, error), audit fun
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
 		return usageError{err}
 	})
-	root.AddCommand(newValidateCmd(load), newAuditCmd(audit), newASUCmd(load))
+	root.AddCommand(newValidateCmd(load), newAuditCmd(audit), newASUCmd(load), newImageCmd())
 	return root
 }
 

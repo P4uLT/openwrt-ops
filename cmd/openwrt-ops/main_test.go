@@ -723,6 +723,30 @@ func TestRunImageVerify(t *testing.T) {
 			usage: true,
 		},
 		{
+			name: "max expand above int64 shift range",
+			args: func(string) []string {
+				return []string{"image", "verify", "--max-expand-mib", "9223372036854775807", "a.img.gz"}
+			},
+			code:  2,
+			usage: true,
+		},
+		{
+			name: "max expand above the upper bound",
+			args: func(string) []string {
+				return []string{"image", "verify", "--max-expand-mib", "8796093022208", "a.img.gz"}
+			},
+			code:  2,
+			usage: true,
+		},
+		{
+			name:    "max expand at the upper bound",
+			fixture: func(t *testing.T) string { return writeImageFile(t, gz, "image.img.gz") },
+			args: func(path string) []string {
+				return []string{"image", "verify", "--max-expand-mib", "8796093022207", path}
+			},
+			wantOut: expected,
+		},
+		{
 			name: "image help",
 			args: func(string) []string { return []string{"image", "--help"} },
 			help: []string{"verify"},

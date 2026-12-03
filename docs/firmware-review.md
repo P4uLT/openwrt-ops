@@ -56,8 +56,9 @@ contents, member inventories, or local deployment findings as example data.
 
 This produces a source-backed candidate review. Package availability permits
 continued preparation; it doesn't establish that the package set builds or
-boots. An ASU build request requires separate approval. This CLI doesn't
-currently submit one.
+boots. Use [`asu prepare`](../README.md#preparing-an-asu-request) to render a
+request offline. Submitting an ASU build request requires separate approval;
+the CLI doesn't submit one.
 
 After an approved build, artifact identity, checksums, signatures, package
 metadata, partition layout, and runtime behavior need their own verification.
@@ -84,7 +85,7 @@ Keep the distinction between firmware features and this repository's tooling:
 | --- | --- |
 | Package manager, UCI, network services, and target drivers | A manifest with selected packages and a first-target offline contract check. |
 | Native configuration backup exported by LuCI or `sysupgrade -b` | Read-only local archive inventory and selected safety findings. |
-| ASU build service and firmware artifacts | A documented preparation method; no ASU request implementation yet. |
+| ASU build service and firmware artifacts | Offline request preparation and SquashFS image verification; no submission or download. |
 
 The worked example records the exact native packages and explicit choices.
 Don't present upstream features as functionality implemented by the CLI.

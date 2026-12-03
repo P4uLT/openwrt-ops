@@ -14,24 +14,32 @@ OpenWrt created the file; use a backup from a trusted source.
 ## Run the audit
 
 1. Complete the local setup in the [README install section](../../README.md#install).
-2. Copy the native backup to `private/<name>.tar.gz`. Keep the original
-   unchanged, restrict access to the copy, and confirm that Git ignores
-   `private/`.
-3. From the repository root, run:
+2. From the repository root, build the CLI offline:
 
    ```sh
-   MISE_OFFLINE=1 mise exec -- env GOENV=off GOWORK=off GOTOOLCHAIN=local GOPROXY=off GONOPROXY=none GOSUMDB=off GOFLAGS=-mod=readonly go run ./cmd/openwrt-ops audit private/<name>.tar.gz
+   MISE_OFFLINE=1 mise exec -- task build:bin
+   ```
+
+3. Copy the native backup to `private/BACKUP_NAME.tar.gz`. Keep the original
+   unchanged, restrict access to the copy, and confirm that Git ignores
+   `private/`. Replace `BACKUP_NAME` with the name of your local backup.
+4. From the repository root, run:
+
+   ```sh
+   ./build/openwrt-ops audit private/BACKUP_NAME.tar.gz
    ```
 
    Add `--json` before the path for a machine-readable findings document.
-   The command reads tar members in place and prints paths, counts, and
-   flags only.
+   The command reads tar members without extracting them. Output contains
+   paths, counts, sizes, and flags, never member contents or symlink targets.
 
 ## Reading the result
 
 Success reports regular-file and configuration-file counts, DHCP section
-counts, path-only sensitive flags, symlink paths, and anomalies outside
-`/etc`. The audit never follows or extracts symlinks. Sensitive flags match a
+counts, path-only sensitive flags, symlink paths, and regular-file anomalies
+outside `/etc`. Section counts come from lines starting with `config` and a
+space or tab after leading whitespace is removed, not from a full UCI parser.
+The audit never follows or extracts symlinks. Sensitive flags match a
 fixed path policy, including Dropbear host keys, opkg keys, `rc.local`,
 `uci-defaults` files, `etc/shadow`, and `etc/config/wireless`; they are not a
 comprehensive secret scan. The audit does not validate all UCI semantics and
@@ -40,6 +48,23 @@ locally; do not unpack the archive wholesale or share its contents.
 
 `task backup:audit` checks only the committed synthetic fixture and is not
 the command for a real backup.
+
+## Input limits
+
+The input must be a regular local file containing a well-formed gzip tar
+archive. The audit rejects unsafe or duplicate member paths, hard links,
+and member types other than regular files, directories, or symlinks.
+
+| Limit | Maximum |
+| --- | --- |
+| Compressed archive | 128 MiB |
+| Expanded archive, including headers and padding | 128 MiB |
+| Archive members, including directory entries | 4096 |
+| One regular file | 8 MiB |
+| Combined regular-file contents | 64 MiB |
+
+An archive that exceeds a limit is rejected, even if it is a native backup.
+Audit failures return a nonzero exit status without exposing member contents.
 
 ## Next steps
 

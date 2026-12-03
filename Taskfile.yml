@@ -20,8 +20,14 @@ tasks:
       env {{.GO_OFFLINE}} go run ./cmd/openwrt-ops validate
       firmware/argon.json
 
+  backup:audit:
+    desc: Audit the committed synthetic backup fixture locally
+    cmd: >-
+      env {{.GO_OFFLINE}} go run ./cmd/openwrt-ops audit
+      internal/backupaudit/testdata/synthetic-backup.tar.gz
+
   verify:
-    desc: Check formatting, run Go tests, and validate the manifest
+    desc: Check formatting, run Go tests, and validate the manifest and fixture
     cmds:
       - |
         files=$(gofmt -l cmd internal) || exit $?
@@ -32,3 +38,4 @@ tasks:
       - env {{.GO_OFFLINE}} go vet ./cmd/... ./internal/...
       - env {{.GO_OFFLINE}} go test -count=1 ./cmd/... ./internal/...
       - task: firmware:validate
+      - task: backup:audit

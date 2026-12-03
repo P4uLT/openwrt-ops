@@ -9,6 +9,8 @@
 *.key
 *.pem
 *.tar.gz
+# Exception: the synthetic audit fixture committed for the offline gate.
+!internal/backupaudit/testdata/synthetic-backup.tar.gz
 
 # Local planning and agent files
 /docs/superpowers/

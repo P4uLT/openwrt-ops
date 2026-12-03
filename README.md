@@ -7,9 +7,10 @@ and planning recovery for upstream OpenWrt routers.
 
 - The firmware validator currently enforces the Raspberry Pi 4 candidate
   contract. It isn't a generic validator for other targets.
-- The [RPi4 example](examples/rpi4/firmware-review.md) describes one firmware
-  preparation scenario. Its package choices and storage layout aren't
-  universal recommendations or hardware qualification.
+- The [minimal RPi4 example](examples/rpi4/firmware-review.md) keeps the
+  native baseline and requests LuCI HTTPS, an optional alternative theme,
+  and btop. These example choices aren't universal recommendations or
+  hardware qualification.
 - Dual boot, A/B partitions, EEPROM or boot-order changes, and self-hosted
   Attended Sysupgrade are out of scope.
 - For backup audit and migration, the only supported input format is the native
@@ -78,9 +79,13 @@ To use the tool, start with the commands above, the
 behavior, evidence requirements, and limits.
 
 For a worked example, see the
-[dated RPi4 firmware review](examples/rpi4/firmware-review.md). It applies
-the method to the public manifest, with package availability and source
-references. It isn't an installation guide or an operational log.
+[minimal RPi4 firmware review](examples/rpi4/firmware-review.md). The
+[public manifest](firmware/argon.json) requests only `luci-ssl`,
+`luci-theme-material`, and `btop`, retaining upstream defaults with
+`diff_packages: false`. The theme and monitor illustrate optional additions;
+they aren't required to boot. The review distinguishes published native
+components from explicit requests. It isn't an installation guide or an
+operational log.
 
 Real backups, local hardware findings, and deployment progress belong under
 ignored `private/`, not in the public documentation or example.

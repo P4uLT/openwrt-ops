@@ -5,10 +5,11 @@ and planning recovery for upstream OpenWrt routers.
 
 ## Scope
 
-- The Raspberry Pi 4 is the first hardware target. Other devices aren't qualified
-  by this project.
-- The first deployment targets one OpenWrt installation on a 250 GB SSD, with
-  SquashFS, a native writable overlay, and a 1024 MiB rootfs partition.
+- The firmware validator currently enforces the Raspberry Pi 4 candidate
+  contract. It isn't a generic validator for other targets.
+- The [RPi4 example](examples/rpi4/firmware-review.md) describes one firmware
+  preparation scenario. Its package choices and storage layout aren't
+  universal recommendations or hardware qualification.
 - Dual boot, A/B partitions, EEPROM or boot-order changes, and self-hosted
   Attended Sysupgrade are out of scope.
 - For backup audit and migration, the only supported input format is the native
@@ -68,6 +69,21 @@ extracting it, reporting file counts, DHCP sections, sensitive-member flags,
 and anomalies. It never prints member contents. See the
 [runbook](docs/runbooks/audit-openwrt-backup.md) for handling a real backup;
 `task backup:audit` checks only the committed synthetic fixture.
+
+## Documentation and example
+
+To use the tool, start with the commands above, the
+[backup audit runbook](docs/runbooks/audit-openwrt-backup.md), and the
+[firmware review method](docs/firmware-review.md). These describe current
+behavior, evidence requirements, and limits.
+
+For a worked example, see the
+[dated RPi4 firmware review](examples/rpi4/firmware-review.md). It applies
+the method to the public manifest, with package availability and source
+references. It isn't an installation guide or an operational log.
+
+Real backups, local hardware findings, and deployment progress belong under
+ignored `private/`, not in the public documentation or example.
 
 ## Status
 

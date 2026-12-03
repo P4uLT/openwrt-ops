@@ -41,10 +41,26 @@ MISE_OFFLINE=1 mise exec -- task firmware:validate
 An installed `openwrt-ops` binary can also check a manifest directly with
 `openwrt-ops validate firmware/argon.json`.
 
+## Auditing a native backup
+
+The CLI also audits native OpenWrt configuration backups offline:
+
+```sh
+MISE_OFFLINE=1 mise exec -- go run ./cmd/openwrt-ops audit private/<name>.tar.gz
+```
+
+The audit inventories a `.tar.gz` from LuCI or `sysupgrade -b` without
+extracting it, reporting file counts, DHCP sections, sensitive-member flags,
+and anomalies. It never prints member contents. See the
+[runbook](docs/runbooks/audit-openwrt-backup.md) for handling a real backup;
+`task backup:audit` checks only the committed synthetic fixture.
+
 ## Status
 
 The validator checks manifest structure and the first target's rules. It
 doesn't confirm release or package availability, image compatibility, or
-hardware behavior. It doesn't submit builds, flash devices, audit backups,
-or contact a router. See the [roadmap](docs/roadmap.md) for work that still
-needs implementation or qualification.
+hardware behavior. It doesn't submit builds, flash devices, or contact a
+router. The audit reports an archive's inventory locally; it doesn't
+validate all UCI semantics or prove that a restore will work. See the
+[roadmap](docs/roadmap.md) for work that still needs implementation or
+qualification.

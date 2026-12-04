@@ -58,10 +58,10 @@ func ValidFilesystem(filesystem string) bool {
 // guard; filesystem is the required filesystem selector. The output bytes
 // are deterministic, so Digest is stable across runs.
 func PrepareRequest(data map[string]json.RawMessage, versionCode, filesystem string) ([]byte, error) {
-	if versionCodePattern.FindString(versionCode) == "" {
+	if !ValidVersionCode(versionCode) {
 		return nil, violation("version_code must match [\\w.,-]+ and must not be empty")
 	}
-	if !filesystems[filesystem] {
+	if !ValidFilesystem(filesystem) {
 		return nil, violation("filesystem must be one of the supported selectors")
 	}
 

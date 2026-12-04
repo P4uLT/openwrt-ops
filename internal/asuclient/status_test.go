@@ -117,6 +117,9 @@ func TestStatusStates(t *testing.T) {
 		{name: "gone 410", code: http.StatusGone, body: `{"detail":"gone"}`, state: StateNotFound},
 		{name: "done", code: http.StatusOK, body: doneResponse, state: StateDone},
 		{name: "explicit build failure", code: http.StatusOK, body: `{"detail":"failed","imagebuilder_status":"failed"}`, state: StateFailed},
+		{name: "unknown marker with failure", code: http.StatusOK, body: `{"detail":"unexpected","imagebuilder_status":"failed"}`, wantErr: true},
+		{name: "pending conflicts with failed", code: http.StatusOK, body: `{"detail":"failed","imagebuilder_status":"building"}`, wantErr: true},
+		{name: "invalid UTF-8 metadata", code: http.StatusOK, body: strings.Replace(doneResponse, "synthetic-bin-dir", "synthetic\xff", 1), wantErr: true},
 		{name: "pending markers", code: http.StatusOK, body: `{"detail":"queued","imagebuilder_status":"building"}`, state: StatePending},
 		{name: "unknown detail", code: http.StatusOK, body: `{"detail":"surprise","imagebuilder_status":"done"}`, wantErr: true},
 		{name: "unknown imagebuilder status", code: http.StatusOK, body: `{"detail":"done","imagebuilder_status":"surprise"}`, wantErr: true},
@@ -249,6 +252,35 @@ func TestStatusBoundsAndCancellation(t *testing.T) {
 		}()
 		if _, err := client.Status(ctx, syntheticID); err == nil || !errors.Is(err, context.Canceled) {
 			t.Fatalf("expected context.Canceled, got %v", err)
+		}
+	})
+
+	t.Run("reads a valid body after flushed headers", func(t *testing.T) {
+		client, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			w.(http.Flusher).Flush()
+			select {
+			case <-r.Context().Done():
+			case <-time.After(25 * time.Millisecond):
+				fmt.Fprint(w, doneResponse)
+			}
+		}))
+		status, err := client.Status(context.Background(), syntheticID)
+		if err != nil || status.State != StateDone {
+			t.Fatalf("status=%q err=%v, want completed build", status.State, err)
+		}
+	})
+
+	t.Run("deadline applies to the body", func(t *testing.T) {
+		client, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+		}))
+		client.metadata = 150 * time.Millisecond
+		_, err := client.Status(context.Background(), syntheticID)
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("expected metadata deadline during body read, got %v", err)
 		}
 	})
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -133,27 +134,37 @@ func (c *Client) Submit(ctx context.Context, requestPath, approvedSHA256 string)
 		return "", submitFailure("request digest does not match the approved SHA-256")
 	}
 
+	ctx, cancel := context.WithTimeout(ctx, c.metadata)
+	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	response, err := c.post(ctx, submitPath, body)
 	if err != nil {
-		if errors.Is(err, context.Canceled) {
-			return "", err
+		// Once the attempt starts, even cancellation may leave a build
+		// on the service. Report an unknown outcome, not a refusal.
+		unknown := unknownOutcome("the request may have reached the service")
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return "", fmt.Errorf("%w: %w", unknown, ctxErr)
 		}
-		// After the send leaves the machine, transport failure is
-		// ambiguity, not refusal: the service may have consumed it.
-		return "", unknownOutcome("the request may have reached the service")
+		return "", unknown
 	}
 	defer response.Body.Close()
 
 	switch {
 	case response.StatusCode == http.StatusAccepted:
-		acceptance, oversized, err := limitedBody(response, MetadataLimit)
+		acceptance, oversized, err := limitedBody(ctx, response, MetadataLimit)
 		if err != nil || oversized {
-			return "", unknownOutcome("the acceptance response was unreadable")
+			unknown := unknownOutcome("the acceptance response was unreadable")
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return "", fmt.Errorf("%w: %w", unknown, ctxErr)
+			}
+			return "", unknown
 		}
 		var accepted struct {
 			RequestHash string `json:"request_hash"`
 		}
-		if json.Unmarshal(acceptance, &accepted) != nil || !ValidBuildID(accepted.RequestHash) {
+		if jsonv2.Unmarshal(acceptance, &accepted) != nil || !ValidBuildID(accepted.RequestHash) {
 			return "", unknownOutcome("the acceptance response did not carry a valid build identifier")
 		}
 		return accepted.RequestHash, nil

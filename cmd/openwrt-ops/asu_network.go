@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"os/signal"
 	"strconv"
+	"syscall"
 
 	"github.com/spf13/cobra"
 
@@ -19,19 +22,16 @@ const (
 	submitFailure = "error: cannot submit ASU request\n"
 )
 
-// asuNetwork is the set of ASU network operations the CLI can invoke.
-// The production root wires asuclient.New; tests inject fakes, so no
-// test performs network I/O.
-type asuNetwork interface {
-	Status(ctx context.Context, id string) (asuclient.BuildStatus, error)
-	Fetch(ctx context.Context, id, destination string) (imageverify.Result, error)
-	Submit(ctx context.Context, requestPath, approvedSHA256 string) (string, error)
+// Only network commands catch termination signals; offline commands
+// retain the process's default signal behavior.
+func networkContext(cmd *cobra.Command) (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 }
 
 // newASUStatusCmd checks one build by identifier with a single GET. It
 // prints the projected state and image summaries; it never prints build
 // logs, echoed requests, or raw response bodies, and it never polls.
-func newASUStatusCmd(net asuNetwork) *cobra.Command {
+func newASUStatusCmd(check func(context.Context, string) (asuclient.BuildStatus, error)) *cobra.Command {
 	return &cobra.Command{
 		Use:   "status <build-id>",
 		Short: "Check one ASU build with a single network GET",
@@ -47,7 +47,9 @@ func newASUStatusCmd(net asuNetwork) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			status, err := net.Status(cmd.Context(), args[0])
+			ctx, stop := networkContext(cmd)
+			defer stop()
+			status, err := check(ctx, args[0])
 			if err != nil {
 				if errors.Is(err, context.Canceled) {
 					io.WriteString(cmd.ErrOrStderr(), "error: canceled\n")
@@ -60,13 +62,13 @@ func newASUStatusCmd(net asuNetwork) *cobra.Command {
 			switch status.State {
 			case asuclient.StateDone:
 				fmt.Fprintf(out, "State: done\n")
-				fmt.Fprintf(out, "Target: %s\n", status.Target)
-				fmt.Fprintf(out, "Profile: %s\n", status.Profile)
-				fmt.Fprintf(out, "Bin dir: %s\n", strconv.Quote(status.BinDir))
+				fmt.Fprintf(out, "Target: %q\n", status.Target)
+				fmt.Fprintf(out, "Profile: %q\n", status.Profile)
+				fmt.Fprintf(out, "Bin dir: %q\n", status.BinDir)
 				io.WriteString(out, "Images:\n")
 				for _, image := range status.Images {
-					fmt.Fprintf(out, "  - %s %s %s %d bytes sha256:%s\n",
-						strconv.Quote(image.Name), image.Filesystem, image.Type, image.Size, image.SHA256)
+					fmt.Fprintf(out, "  - %q %q %q %d bytes sha256:%q\n",
+						image.Name, image.Filesystem, image.Type, image.Size, image.SHA256)
 				}
 				return nil
 			case asuclient.StatePending:
@@ -91,7 +93,7 @@ func newASUStatusCmd(net asuNetwork) *cobra.Command {
 // artifact download against the fixed public origin, verifies size,
 // digest, and layout before publishing atomically, never replaces an
 // existing output, and never retries.
-func newASUFetchCmd(net asuNetwork) *cobra.Command {
+func newASUFetchCmd(fetch func(context.Context, string, string) (imageverify.Result, error)) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "fetch <build-id>",
 		Short: "Download and verify one completed ASU build's image",
@@ -118,7 +120,9 @@ func newASUFetchCmd(net asuNetwork) *cobra.Command {
 			if output == "" {
 				return usageError{errors.New("--output is required")}
 			}
-			result, err := net.Fetch(cmd.Context(), args[0], output)
+			ctx, stop := networkContext(cmd)
+			defer stop()
+			result, err := fetch(ctx, args[0], output)
 			if err != nil {
 				if errors.Is(err, context.Canceled) {
 					io.WriteString(cmd.ErrOrStderr(), "error: canceled\n")
@@ -144,7 +148,7 @@ func newASUFetchCmd(net asuNetwork) *cobra.Command {
 // It requires the operator's exact approved digest, never retries, and
 // reports a lost response as an unknown outcome rather than permission
 // to resend.
-func newASUSubmitCmd(net asuNetwork) *cobra.Command {
+func newASUSubmitCmd(submit func(context.Context, string, string) (string, error)) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "submit <request.json> --sha256 <approved-sha256>",
 		Short: "Send one approved ASU build request in a single POST",
@@ -173,14 +177,16 @@ func newASUSubmitCmd(net asuNetwork) *cobra.Command {
 			if !asuclient.ValidSHA256(approved) {
 				return usageError{errors.New("--sha256 must be a 64-digit hexadecimal SHA-256")}
 			}
-			id, err := net.Submit(cmd.Context(), args[0], approved)
+			ctx, stop := networkContext(cmd)
+			defer stop()
+			id, err := submit(ctx, args[0], approved)
 			if err != nil {
 				stderr := cmd.ErrOrStderr()
 				switch {
-				case errors.Is(err, context.Canceled):
-					io.WriteString(stderr, "error: canceled\n")
 				case errors.Is(err, asuclient.ErrOutcomeUnknown):
 					io.WriteString(stderr, "error: submit outcome is unknown; the service may have accepted the request\n")
+				case errors.Is(err, context.Canceled):
+					io.WriteString(stderr, "error: canceled\n")
 				default:
 					io.WriteString(stderr, submitFailure)
 				}

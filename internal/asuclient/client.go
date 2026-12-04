@@ -83,23 +83,15 @@ func failure(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrStatus, fmt.Sprintf(format, args...))
 }
 
-// get performs exactly one GET against the fixed origin under the given
-// context budget. The response body is the caller's to close.
-func (c *Client) get(ctx context.Context, path string, budget time.Duration) (*http.Response, error) {
-	ctx, cancel := context.WithTimeout(ctx, budget)
-	defer cancel()
-	return c.doGet(ctx, path)
-}
-
-// doGet performs one GET under a context the caller already budgeted.
-// Fetch uses it so the transfer deadline stays active through
-// verification instead of ending with the response.
-func (c *Client) doGet(ctx context.Context, path string) (*http.Response, error) {
+// doGet performs one GET. The caller owns the deadline and response body.
+func (c *Client) doGet(ctx context.Context, path, accept string) (*http.Response, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.origin+path, nil)
 	if err != nil {
 		return nil, failure("cannot build the request")
 	}
-	request.Header.Set("Accept", "application/json")
+	if accept != "" {
+		request.Header.Set("Accept", accept)
+	}
 	response, err := c.http.Do(request)
 	if err != nil {
 		// Keep the cause chain intact so context cancellation and
@@ -109,31 +101,29 @@ func (c *Client) doGet(ctx context.Context, path string) (*http.Response, error)
 	return response, nil
 }
 
-// post performs exactly one POST of the given bytes against the fixed
-// origin under the metadata budget. Redirects are refused like every
-// other request; the caller classifies the response.
+// post performs one POST. The caller owns the deadline and response body.
 func (c *Client) post(ctx context.Context, path string, body []byte) (*http.Response, error) {
-	ctx, cancel := context.WithTimeout(ctx, c.metadata)
-	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.origin+path, bytes.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrSubmit, err)
+		return nil, err
 	}
+	// A bytes.Reader gives NewRequest an exact length and a replay hook.
+	// Keep the length but never allow the body to be recreated for a retry.
+	request.GetBody = nil
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
-	response, err := c.http.Do(request)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrSubmit, err)
-	}
-	return response, nil
+	return c.http.Do(request)
 }
 
 // limitedBody reads at most limit bytes plus one and reports whether the
 // response was larger. The plus-one byte proves oversize without
 // buffering an unbounded body.
-func limitedBody(response *http.Response, limit int64) ([]byte, bool, error) {
+func limitedBody(ctx context.Context, response *http.Response, limit int64) ([]byte, bool, error) {
 	body, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, false, ctxErr
+		}
 		return nil, false, failure("cannot read the response")
 	}
 	return body, int64(len(body)) > limit, nil

@@ -26,9 +26,6 @@ const (
 
 	// maxArtifactBytes bounds one image download (256 MiB).
 	maxArtifactBytes int64 = 256 << 20
-	// fetchMaxExpandBytes bounds gzip expansion while verifying a
-	// downloaded artifact (1536 MiB).
-	fetchMaxExpandBytes int64 = 1536 << 20
 	// expectedRootfsBytes is the rootfs layout contract for the
 	// supported profile.
 	expectedRootfsBytes int64 = 1024 << 20
@@ -42,9 +39,12 @@ var segmentPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 // hex64Pattern is a lowercase 64-digit hex SHA-256.
 var hex64Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// testHookPrePublish is nil in production. Tests use it to observe the
-// instant after verification and before publication.
-var testHookPrePublish func(context.Context)
+// artifact contains the validated data needed to download one image.
+type artifact struct {
+	storePath string
+	size      int64
+	sha256    string
+}
 
 func fetchFailure(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrFetch, fmt.Sprintf(format, args...))
@@ -81,58 +81,75 @@ func (c *Client) Fetch(ctx context.Context, id, destination string) (imageverify
 	if err != nil {
 		return imageverify.Result{}, err
 	}
+	selected, err := selectArtifact(status)
+	if err != nil {
+		return imageverify.Result{}, err
+	}
+
+	// Keep the transfer deadline active through verification and publication.
+	ctx, cancel := context.WithTimeout(ctx, c.transfer)
+	defer cancel()
+	return c.fetchArtifact(ctx, selected, destination)
+}
+
+func selectArtifact(status BuildStatus) (artifact, error) {
 	switch status.State {
 	case StateDone:
 	case StatePending:
-		return imageverify.Result{}, fetchFailure("build is not complete; look again later")
+		return artifact{}, fetchFailure("build is not complete; look again later")
 	case StateFailed:
-		return imageverify.Result{}, fetchFailure("build failed on the service")
+		return artifact{}, fetchFailure("build failed on the service")
 	case StateNotFound:
-		return imageverify.Result{}, fetchFailure("build not found (possibly expired)")
+		return artifact{}, fetchFailure("build not found (possibly expired)")
 	default:
-		return imageverify.Result{}, fetchFailure("unknown build state")
+		return artifact{}, fetchFailure("unknown build state")
 	}
 
 	if status.Target != supportedTarget || status.RequestTarget != supportedTarget || status.Profile != supportedProfile {
-		return imageverify.Result{}, fetchFailure("build identity does not match the supported target and profile")
+		return artifact{}, fetchFailure("build identity does not match the supported target and profile")
 	}
 
 	// Select exactly one SquashFS factory entry; ext4 and sysupgrade
 	// entries never win, and duplicates are refused as ambiguous.
 	var selected *Image
-	matches := 0
 	for i := range status.Images {
-		if status.Images[i].Filesystem == "squashfs" && status.Images[i].Type == "factory" {
-			matches++
-			selected = &status.Images[i]
+		image := &status.Images[i]
+		if image.Filesystem != "squashfs" || image.Type != "factory" {
+			continue
 		}
+		if selected != nil {
+			return artifact{}, fetchFailure("ambiguous build: multiple SquashFS factory images")
+		}
+		selected = image
 	}
-	if matches == 0 {
-		return imageverify.Result{}, fetchFailure("no SquashFS factory image in the completed build")
+	if selected == nil {
+		return artifact{}, fetchFailure("no SquashFS factory image in the completed build")
 	}
-	if matches > 1 {
-		return imageverify.Result{}, fetchFailure("ambiguous build: multiple SquashFS factory images")
-	}
+	return validateArtifact(status.BinDir, selected)
+}
 
-	if !segmentPattern.MatchString(status.BinDir) || !segmentPattern.MatchString(selected.Name) {
-		return imageverify.Result{}, fetchFailure("artifact metadata is not a safe store path")
+func validateArtifact(binDir string, selected *Image) (artifact, error) {
+	if !segmentPattern.MatchString(binDir) || !segmentPattern.MatchString(selected.Name) {
+		return artifact{}, fetchFailure("artifact metadata is not a safe store path")
 	}
 	if !strings.HasSuffix(selected.Name, ".img.gz") {
-		return imageverify.Result{}, fetchFailure("artifact name must end in .img.gz")
+		return artifact{}, fetchFailure("artifact name must end in .img.gz")
 	}
 	if selected.Size <= 0 || selected.Size > maxArtifactBytes {
-		return imageverify.Result{}, fetchFailure("artifact size is outside the supported range")
+		return artifact{}, fetchFailure("artifact size is outside the supported range")
 	}
 	if !hex64Pattern.MatchString(selected.SHA256) {
-		return imageverify.Result{}, fetchFailure("artifact digest is not a lowercase 64-digit hex SHA-256")
+		return artifact{}, fetchFailure("artifact digest is not a lowercase 64-digit hex SHA-256")
 	}
+	return artifact{
+		storePath: "/store/" + binDir + "/" + selected.Name,
+		size:      selected.Size,
+		sha256:    selected.SHA256,
+	}, nil
+}
 
-	// The transfer budget covers download and verification: the deadline
-	// stays active until publication.
-	transfer, cancel := context.WithTimeout(ctx, c.transfer)
-	defer cancel()
-
-	response, err := c.doGet(transfer, "/store/"+status.BinDir+"/"+selected.Name)
+func (c *Client) fetchArtifact(ctx context.Context, selected artifact, destination string) (imageverify.Result, error) {
+	response, err := c.doGet(ctx, selected.storePath, "")
 	if err != nil {
 		return imageverify.Result{}, err
 	}
@@ -157,51 +174,59 @@ func (c *Client) Fetch(ctx context.Context, id, destination string) (imageverify
 	// Stream through a limit of the declared size plus one byte: the
 	// plus-one proves surplus without trusting the declared size, and a
 	// short read proves truncation.
-	written, err := io.Copy(temp, io.LimitReader(response.Body, selected.Size+1))
+	written, err := io.Copy(temp, io.LimitReader(response.Body, selected.size+1))
 	response.Body.Close()
 	if closeErr := temp.Close(); err == nil {
 		err = closeErr
 	}
 	if err != nil {
-		if ctxErr := transfer.Err(); ctxErr != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
 			return imageverify.Result{}, ctxErr
 		}
 		return imageverify.Result{}, fetchFailure("cannot download the artifact")
 	}
-	if written != selected.Size {
+	if written != selected.size {
 		return imageverify.Result{}, fetchFailure("artifact size differs from the declared size")
 	}
 
-	result, err := imageverify.VerifyContext(transfer, temp.Name(), imageverify.Options{
-		ExpectedSHA256: selected.SHA256,
-		MaxExpandBytes: fetchMaxExpandBytes,
-	})
+	result, err := verifyArtifact(ctx, temp.Name(), selected.sha256)
 	if err != nil {
-		if ctxErr := transfer.Err(); ctxErr != nil {
-			return imageverify.Result{}, ctxErr
-		}
-		return imageverify.Result{}, fmt.Errorf("%w: %w", ErrFetch, err)
-	}
-	if result.RootfsBytes != expectedRootfsBytes {
-		return imageverify.Result{}, fetchFailure("rootfs partition is not the expected 1024 MiB")
-	}
-
-	// Publication gate: cancellation between verification and
-	// publication must never publish.
-	if testHookPrePublish != nil {
-		testHookPrePublish(transfer)
-	}
-	if err := transfer.Err(); err != nil {
 		return imageverify.Result{}, err
 	}
-	// Atomic create-if-absent: a hard link never replaces an existing
-	// path, and a filesystem that cannot link fails explicitly instead of
-	// falling back to replacement.
-	if err := os.Link(temp.Name(), destination); err != nil {
-		if errors.Is(err, os.ErrExist) {
-			return imageverify.Result{}, fetchFailure("destination already exists")
-		}
-		return imageverify.Result{}, fetchFailure("cannot publish atomically")
+	if err := publishVerified(ctx, temp.Name(), destination); err != nil {
+		return imageverify.Result{}, err
 	}
 	return *result, nil
+}
+
+func verifyArtifact(ctx context.Context, path, sha256 string) (*imageverify.Result, error) {
+	result, err := imageverify.VerifyContext(ctx, path, imageverify.Options{
+		ExpectedSHA256: sha256,
+		MaxExpandBytes: imageverify.DefaultMaxExpandBytes,
+	})
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
+		return nil, fmt.Errorf("%w: %w", ErrFetch, err)
+	}
+	if result.RootfsBytes != expectedRootfsBytes {
+		return nil, fetchFailure("rootfs partition is not the expected 1024 MiB")
+	}
+	return result, nil
+}
+
+// publishVerified checks for cancellation at the commit point. A hard
+// link creates the destination atomically without replacing an existing path.
+func publishVerified(ctx context.Context, verifiedPath, destination string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := os.Link(verifiedPath, destination); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return fetchFailure("destination already exists")
+		}
+		return fetchFailure("cannot publish atomically")
+	}
+	return nil
 }

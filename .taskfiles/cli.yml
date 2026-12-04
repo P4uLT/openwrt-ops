@@ -15,57 +15,53 @@ tasks:
       env {{.GO_OFFLINE}} go run ./cmd/openwrt-ops audit
       internal/backupaudit/testdata/synthetic-backup.tar.gz
 
+  # Keep task inputs separate from the shell environment used for argv.
+  # Task 3 gives inherited environment variables precedence over task env.
   asu:status:
     desc: Check one ASU build by identifier (one network GET; no waiting loop)
-    cmd: |-
-      test -x ./build/openwrt-ops || {
-        echo 'asu:status requires the prebuilt binary: task build:bin' >&2
-        exit 1
-      }
-      test -n "$BUILD_ID" || {
-        echo 'asu:status requires BUILD_ID' >&2
-        exit 1
-      }
-      ./build/openwrt-ops asu status "$BUILD_ID"
+    requires:
+      vars: [BUILD_ID]
+    preconditions:
+      - sh: test -x ./build/openwrt-ops
+        msg: 'Build the executable first: task build:bin'
+      - sh: test -n "$OPENWRT_OPS_TASK_BUILD_ID"
+        msg: Set BUILD_ID to the returned build identifier.
+    cmd: ./build/openwrt-ops asu status -- "$OPENWRT_OPS_TASK_BUILD_ID"
     env:
-      BUILD_ID: '{{.BUILD_ID}}'
+      OPENWRT_OPS_TASK_BUILD_ID: '{{.BUILD_ID}}'
 
   asu:fetch:
     desc: Download and verify one completed ASU build's image
-    cmd: |-
-      test -x ./build/openwrt-ops || {
-        echo 'asu:fetch requires the prebuilt binary: task build:bin' >&2
-        exit 1
-      }
-      test -n "$BUILD_ID" || {
-        echo 'asu:fetch requires BUILD_ID' >&2
-        exit 1
-      }
-      test -n "$OUT" || {
-        echo 'asu:fetch requires OUT (a new output path)' >&2
-        exit 1
-      }
-      ./build/openwrt-ops asu fetch "$BUILD_ID" -o "$OUT"
+    requires:
+      vars: [BUILD_ID, OUT]
+    preconditions:
+      - sh: test -x ./build/openwrt-ops
+        msg: 'Build the executable first: task build:bin'
+      - sh: test -n "$OPENWRT_OPS_TASK_BUILD_ID"
+        msg: Set BUILD_ID to the returned build identifier.
+      - sh: test -n "$OPENWRT_OPS_TASK_OUT"
+        msg: Set OUT to a new output path.
+    cmd: >-
+      ./build/openwrt-ops asu fetch -o "$OPENWRT_OPS_TASK_OUT" --
+      "$OPENWRT_OPS_TASK_BUILD_ID"
     env:
-      BUILD_ID: '{{.BUILD_ID}}'
-      OUT: '{{.OUT}}'
+      OPENWRT_OPS_TASK_BUILD_ID: '{{.BUILD_ID}}'
+      OPENWRT_OPS_TASK_OUT: '{{.OUT}}'
 
   asu:submit:
     desc: Send one approved ASU build request (one POST; never retried)
-    cmd: |-
-      test -x ./build/openwrt-ops || {
-        echo 'asu:submit requires the prebuilt binary: task build:bin' >&2
-        exit 1
-      }
-      test -n "$REQUEST" || {
-        echo 'asu:submit requires REQUEST (a prepared request file)' >&2
-        exit 1
-      }
-      test -n "$SHA256" || {
-        echo 'asu:submit requires SHA256 (the approved request digest)' >&2
-        exit 1
-      }
-      ./build/openwrt-ops asu submit "$REQUEST" --sha256 "$SHA256"
+    requires:
+      vars: [REQUEST, SHA256]
+    preconditions:
+      - sh: test -x ./build/openwrt-ops
+        msg: 'Build the executable first: task build:bin'
+      - sh: test -n "$OPENWRT_OPS_TASK_REQUEST"
+        msg: Set REQUEST to the prepared request file.
+      - sh: test -n "$OPENWRT_OPS_TASK_SHA256"
+        msg: Set SHA256 to the approved request digest.
+    cmd: >-
+      ./build/openwrt-ops asu submit --sha256 "$OPENWRT_OPS_TASK_SHA256" --
+      "$OPENWRT_OPS_TASK_REQUEST"
     env:
-      REQUEST: '{{.REQUEST}}'
-      SHA256: '{{.SHA256}}'
+      OPENWRT_OPS_TASK_REQUEST: '{{.REQUEST}}'
+      OPENWRT_OPS_TASK_SHA256: '{{.SHA256}}'

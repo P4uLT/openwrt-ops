@@ -262,6 +262,21 @@ func TestVerifyNonRegularInputs(t *testing.T) {
 }
 
 func TestVerifyContextCancellation(t *testing.T) {
+	t.Run("opening either gzip reader preserves cancellation", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		t.Run("expand", func(t *testing.T) {
+			if _, _, err := expand(ctx, nil, 1024); !errors.Is(err, context.Canceled) {
+				t.Fatalf("expand returned %v, want cancellation", err)
+			}
+		})
+		t.Run("inspect", func(t *testing.T) {
+			if err := inspect(ctx, nil, &Result{}); !errors.Is(err, context.Canceled) {
+				t.Fatalf("inspect returned %v, want cancellation", err)
+			}
+		})
+	})
+
 	t.Run("canceled context is honored", func(t *testing.T) {
 		path := writeTemp(t, buildImage(fixtureParts(), rootfsOffset, rootfsOffset+4096))
 		ctx, cancel := context.WithCancel(context.Background())

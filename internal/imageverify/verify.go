@@ -177,6 +177,9 @@ func (w *boundedHash) Write(p []byte) (int, error) {
 func expand(ctx context.Context, body []byte, maxExpandBytes int64) (int64, string, error) {
 	reader, err := gzip.NewReader(&ctxReader{ctx: ctx, r: bytes.NewReader(body)})
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return 0, "", ctxErr
+		}
 		return 0, "", violation("cannot decode the gzip stream")
 	}
 	counter := &boundedHash{remaining: maxExpandBytes, digest: sha256.New()}
@@ -198,6 +201,9 @@ func expand(ctx context.Context, body []byte, maxExpandBytes int64) (int64, stri
 func inspect(ctx context.Context, body []byte, result *Result) error {
 	reader, err := gzip.NewReader(&ctxReader{ctx: ctx, r: bytes.NewReader(body)})
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		return violation("cannot decode the gzip stream")
 	}
 	var mbr [512]byte

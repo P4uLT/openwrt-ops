@@ -240,6 +240,27 @@ func TestFetchSelectsSingleFactory(t *testing.T) {
 	}
 }
 
+func TestFetchAcceptsBinaryArtifact(t *testing.T) {
+	image := syntheticImageGzip()
+	server := &fetchServer{artifact: func(w http.ResponseWriter, r *http.Request) {
+		// An image response cannot satisfy a JSON-only Accept header.
+		if r.Header.Get("Accept") == "application/json" {
+			w.WriteHeader(http.StatusNotAcceptable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Write(image)
+	}}
+	client, _ := newTestClient(t, server)
+	destination := filepath.Join(t.TempDir(), "out.img.gz")
+	if _, err := client.Fetch(context.Background(), syntheticID, destination); err != nil {
+		t.Fatalf("fetch could not download a binary image: %v", err)
+	}
+	if got, err := os.ReadFile(destination); err != nil || !bytes.Equal(got, image) {
+		t.Fatalf("published image differs from the artifact: %v", err)
+	}
+}
+
 func TestFetchIgnoresExt4FactoryDecoy(t *testing.T) {
 	// The contract is exactly one squashfs factory entry. An ext4
 	// factory decoy is not a match, not an ambiguity: the fetch still
@@ -279,6 +300,9 @@ func TestFetchArtifactPathAndIdentity(t *testing.T) {
 		{name: "wrong request target", body: fetchDoneBody(syntheticBinDir, "bcm27xx/bcm2711", "bcm27xx/bcm2712", "rpi-4", standardImages()), noStore: true},
 		{name: "wrong top-level target", body: fetchDoneBody(syntheticBinDir, "bcm27xx/bcm2712", "bcm27xx/bcm2711", "rpi-4", standardImages()), noStore: true},
 		{name: "wrong profile", body: fetchDoneBody(syntheticBinDir, "bcm27xx/bcm2711", "bcm27xx/bcm2711", "rpi-3", standardImages()), noStore: true},
+		{name: "conflicting request profile keys", body: strings.Replace(standardDoneBody(), `"profile":"rpi-4"`, `"profile":"rpi-3","profile":"rpi-4"`, 1), noStore: true},
+		{name: "case folded image name", images: strings.Replace(standardImages(), `"name":`, `"NAME":`, 1), noStore: true},
+		{name: "duplicate image arrays", body: strings.Replace(standardDoneBody(), `"images":`, `"images":[],"images":`, 1), noStore: true},
 		{name: "duplicate factory entries", images: func() string {
 			entry := factoryImageEntry(syntheticName, int64(len(image)), hexSHA(image))
 			return entry + "," + entry
@@ -570,22 +594,28 @@ func TestFetchCancellation(t *testing.T) {
 		}
 	})
 
-	t.Run("cancel after verification before publication", func(t *testing.T) {
-		server := &fetchServer{}
-		client, _ := newTestClient(t, server)
-		dir := t.TempDir()
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		previous := testHookPrePublish
-		testHookPrePublish = func(context.Context) { cancel() }
-		defer func() { testHookPrePublish = previous }()
-		if _, err := client.Fetch(ctx, syntheticID, filepath.Join(dir, "out.img.gz")); err == nil || !hasCanceled(err) {
-			t.Fatalf("expected cancellation, got %v", err)
-		}
-		if names := dirState(t, dir); len(names) != 0 {
-			t.Fatalf("cancellation left files behind: %v", names)
-		}
-	})
+}
+
+func TestPublishVerifiedCancellation(t *testing.T) {
+	dir := t.TempDir()
+	staged := filepath.Join(dir, "staged.img.gz")
+	destination := filepath.Join(dir, "out.img.gz")
+	image := syntheticImageGzip()
+	if err := os.WriteFile(staged, image, 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if _, err := verifyArtifact(ctx, staged, hexSHA(image)); err != nil {
+		t.Fatalf("cannot verify the staged fixture: %v", err)
+	}
+	cancel()
+	if err := publishVerified(ctx, staged, destination); !errors.Is(err, context.Canceled) {
+		t.Errorf("publish returned %v, want cancellation", err)
+	}
+	if _, err := os.Lstat(destination); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("destination exists after canceled publication: %v", err)
+	}
 }
 
 func hasCanceled(err error) bool {

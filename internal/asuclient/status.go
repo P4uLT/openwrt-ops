@@ -2,14 +2,12 @@ package asuclient
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"net/http"
 )
 
-// State is the projected build state. The pending/failed markers below
-// are the combinations observed and supported on 2026-12-03; anything
-// else fails closed instead of being guessed. This is supported behavior
-// of this client, not a claim about every live ASU version.
+// State is the projected build state. The recognized marker combinations
+// describe this client, not every live ASU version.
 type State string
 
 const (
@@ -18,13 +16,6 @@ const (
 	StateFailed   State = "failed"
 	StateNotFound State = "not-found"
 )
-
-// doneMarkers is the only signal pair that reports a completed build.
-var doneMarkers = map[string]bool{"done": true}
-
-// failedMarkers are the explicit build-failure signals. A failed build is
-// a result, not an error.
-var failedMarkers = map[string]bool{"failed": true}
 
 // pendingMarkers are the in-progress signals. Queued and building builds
 // are pending; the operator decides when to look again.
@@ -98,7 +89,9 @@ func (c *Client) Status(ctx context.Context, id string) (BuildStatus, error) {
 	if !ValidBuildID(id) {
 		return BuildStatus{}, failure("invalid build identifier")
 	}
-	response, err := c.get(ctx, "/api/v1/build/"+id, c.metadata)
+	ctx, cancel := context.WithTimeout(ctx, c.metadata)
+	defer cancel()
+	response, err := c.doGet(ctx, "/api/v1/build/"+id, "application/json")
 	if err != nil {
 		return BuildStatus{}, err
 	}
@@ -115,7 +108,7 @@ func (c *Client) Status(ctx context.Context, id string) (BuildStatus, error) {
 		return BuildStatus{}, failure("unexpected HTTP status %d", response.StatusCode)
 	}
 
-	body, oversized, err := limitedBody(response, MetadataLimit)
+	body, oversized, err := limitedBody(ctx, response, MetadataLimit)
 	if err != nil {
 		return BuildStatus{}, err
 	}
@@ -129,7 +122,7 @@ func (c *Client) Status(ctx context.Context, id string) (BuildStatus, error) {
 // combinations fail closed.
 func decodeStatus(body []byte) (BuildStatus, error) {
 	var decoded statusResponse
-	// json.Unmarshal rejects trailing content after the single object.
+	// JSON v2 requires unique keys and matches exact field names.
 	if err := json.Unmarshal(body, &decoded); err != nil {
 		return BuildStatus{}, failure("response is not a single valid JSON object")
 	}
@@ -146,17 +139,13 @@ func decodeStatus(body []byte) (BuildStatus, error) {
 	}
 
 	switch {
-	case doneMarkers[detail] && doneMarkers[builder]:
-	case doneMarkers[detail] != doneMarkers[builder]:
-		// One signal says done and the other does not: never guess which
-		// one is right.
-		return BuildStatus{}, failure("conflicting build state signals")
-	case failedMarkers[detail] || failedMarkers[builder]:
+	case detail == "done" && builder == "done":
+	case detail == "failed" && builder == "failed":
 		return BuildStatus{State: StateFailed}, nil
 	case pendingMarkers[detail] && pendingMarkers[builder]:
 		return BuildStatus{State: StatePending}, nil
 	default:
-		return BuildStatus{}, failure("unknown build state combination")
+		return BuildStatus{}, failure("unknown or conflicting build state combination")
 	}
 
 	// A completed build must carry the request identity the projection

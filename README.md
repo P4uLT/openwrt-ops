@@ -83,108 +83,61 @@ and anomalies. It never prints member contents. See the
 [runbook](docs/runbooks/audit-openwrt-backup.md) for handling a real backup;
 `task backup:audit` checks only the committed synthetic fixture.
 
-## Preparing an ASU request
+## Requesting and fetching an ASU image
 
-With the CLI built as above, prepare and save the exact Attended Sysupgrade
-build request for the public manifest without sending it:
+Use this workflow for the public Raspberry Pi 4 manifest. Prerequisite:
+build the CLI offline with `MISE_OFFLINE=1 mise exec -- task build:bin`.
+Run each step separately. Use paths in a directory you control, such as
+ignored `private/`. Do not send private configuration to the shared ASU
+service: requests and builds may be publicly observable.
 
-```sh
-mkdir -p private
-./build/openwrt-ops asu prepare firmware/argon.json \
-  --version-code REVISION_CODE -o private/asu-request.json
-```
+1. **Prepare offline.** Set `REVISION_CODE` to the expected revision of the
+   target release. Set `REQUEST_FILE` to a new path in your local directory.
 
-Replace `REVISION_CODE` with the revision of the release being targeted;
-a mismatch makes a later service build fail rather than producing another
-revision. Preparation alone does not check the revision against the service.
-`--version-code` is required: the CLI never fetches the current revision and
-will not invent a guard. `--filesystem` selects the root filesystem (default
-`squashfs`). The command prints the build endpoint, the SHA-256 of the exact
-request bytes, and `Nothing was sent.` — it performs no network requests.
-`-o` writes the body to a new file; an existing file is refused, never
-overwritten. Without `-o`, the command prints only the endpoint and digest,
-not the request body. Submitting the request requires separate approval;
-the CLI does not automate it.
+   ```sh
+   ./build/openwrt-ops asu prepare firmware/argon.json \
+     --version-code "$REVISION_CODE" -o "$REQUEST_FILE"
+   ```
 
-## Submitting one approved request
+   The CLI saves the request, prints its SHA-256, and sends nothing. It does
+   not look up or confirm the revision.
 
-With the CLI built as above and after preparing a request offline, send
-one approved build request in a single explicit POST:
+2. **Submit once, after approval.** Review the saved file and obtain
+   explicit approval for its exact SHA-256. Set `APPROVED_SHA256` to that
+   digest. The CLI checks the digest and sends those same bytes once.
 
-```sh
-./build/openwrt-ops asu submit private/asu-request.json --sha256 APPROVED_SHA256
-```
+   ```sh
+   task asu:submit REQUEST="$REQUEST_FILE" SHA256="$APPROVED_SHA256"
+   ```
 
-Replace `private/asu-request.json` with your prepared request file and
-`APPROVED_SHA256` with the exact SHA-256 you reviewed and approved. The
-command validates that the file is a bounded regular local file in the
-exact nine-field prepared form matching the supported RPi4 contract, and
-that the digest of the bytes actually sent equals the approved digest,
-before anything leaves the machine. It then sends those exact bytes once
-against the public build service over HTTPS and prints the returned
-build identifier. The service is shared: submitted requests and their
-builds may be publicly observable. The command never retries or polls. If
-the response is lost, the outcome is reported as unknown — the service
-may still have accepted the request; resending needs a new explicit
-approval. Save the printed build identifier: it is the `BUILD_ID` used by
-`asu status` and `asu fetch`.
+   Save the printed `Build ID:` value. **If the outcome is unknown, stop.
+   Do not resend.** The service may already have accepted the request;
+   any later submission requires new explicit approval.
 
-A complete operator chain looks like this. Run each step separately and
-replace the shell variables with your local paths and values:
+3. **Check the build.** For an approved status check, set `BUILD_ID` to
+   the returned ID or to the ID of an existing build.
 
-```sh
-# 1. Prepare the request offline and review it:
-./build/openwrt-ops asu prepare firmware/argon.json \
-  --version-code "$REVISION_CODE" -o "$REQUEST_FILE"
-# 2. Approve the exact SHA-256, then submit once and save the build ID:
-task asu:submit REQUEST="$REQUEST_FILE" SHA256="$APPROVED_SHA256"
-# 3. Check the build; if pending, look again manually later:
-task asu:status BUILD_ID="$BUILD_ID"
-# 4. When complete, fetch and verify into a new output path:
-task asu:fetch BUILD_ID="$BUILD_ID" OUT="$IMAGE_OUT"
-```
+   ```sh
+   task asu:status BUILD_ID="$BUILD_ID"
+   ```
 
-Only an explicitly invoked network task sends anything; `default` and
-`verify` never do. There is no combined submit-and-wait task.
+   If pending, check again manually later. If failed or not found, stop.
 
-## Checking an ASU build
+4. **Fetch the verified image.** When the build is complete and the
+   download is approved, set `IMAGE_OUT` to a new path in your directory.
 
-With the CLI built as above, check a submitted build by its identifier:
+   ```sh
+   task asu:fetch BUILD_ID="$BUILD_ID" OUT="$IMAGE_OUT"
+   ```
 
-```sh
-./build/openwrt-ops asu status BUILD_ID
-```
+   Fetch makes its own status check, so a separate status call is optional
+   for a known build ID. Fetch refuses incomplete builds and never replaces
+   an existing path. The service digest checks transfer integrity, not
+   authenticity.
 
-Replace `BUILD_ID` with the 64-digit hex build identifier the service
-returned. The command performs exactly one GET against the public build
-service over HTTPS and prints the projected state and image summaries:
-`done`, `pending`, an explicit build failure, or not found (possibly
-expired). It never prints build logs, echoed requests, or raw response
-bodies, and never polls. A pending build is checked again manually. The
-build may be publicly observable on the shared service. Submitting a
-request remains a separate, explicit step the CLI does not automate.
-
-## Fetching a verified image
-
-With the CLI built as above, download and verify the image of a completed
-build to a new output path:
-
-```sh
-./build/openwrt-ops asu fetch BUILD_ID -o private/IMAGE_NAME.img.gz
-```
-
-Replace `BUILD_ID` with the build identifier and `IMAGE_NAME` with your
-chosen output name. The command makes its own single status lookup, then
-downloads the one SquashFS factory image of the completed build for the
-supported Raspberry Pi 4 target from the public service over HTTPS. It
-checks the declared compressed size, the service SHA-256, the MBR
-partition table, and the 1024 MiB SquashFS rootfs layout before
-publishing the file atomically. An existing output path is never
-replaced; a canceled transfer never publishes. Comparing the digest
-proves transfer integrity, not authenticity. Incomplete builds are
-refused; if the build is pending, check again later with `asu status`.
-There is no retry, resume, or fallback download. Submitting a request
-remains a separate, explicit step the CLI does not automate.
+Neither `default` nor `verify` contacts ASU. See the
+[ASU reference](docs/asu-build-service.md#cli-support) for command limits,
+response meanings, and how the CLI verifies an image.
 
 ## Verifying an image offline
 
@@ -218,12 +171,6 @@ To use the tool, start with the commands above, the
 [backup audit runbook](docs/runbooks/audit-openwrt-backup.md), and the
 [firmware review method](docs/firmware-review.md). These describe current
 behavior, evidence requirements, and limits.
-
-The [ASU build service reference](docs/asu-build-service.md) records the
-upstream build contract and image-verification methods verified on 2026-12-03.
-The CLI implements the parts of that workflow verified so far — request
-preparation, single-build status lookup, and image verification — and does
-not submit builds or download images.
 
 For a worked example, see the
 [minimal RPi4 firmware review](examples/rpi4/firmware-review.md). The

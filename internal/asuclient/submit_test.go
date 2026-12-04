@@ -195,10 +195,24 @@ func hexOfBody(body string) string {
 	return hexSHA([]byte(body))
 }
 
+// observeRequest inspects the request before the real loopback transport sends it.
+type observeRequest func(*http.Request) (*http.Response, error)
+
+func (f observeRequest) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
 func TestSubmitSendsExactBytesOnce(t *testing.T) {
 	body := []byte(syntheticRequestBody)
 	server := &submitServer{}
 	client, _ := newTestClient(t, server)
+	upstream := client.http.Transport
+	client.http.Transport = observeRequest(func(req *http.Request) (*http.Response, error) {
+		if req.GetBody != nil || req.ContentLength != int64(len(body)) {
+			t.Errorf("POST must have no replay body and must declare the exact length; length=%d", req.ContentLength)
+		}
+		return upstream.RoundTrip(req)
+	})
 
 	id, err := client.Submit(context.Background(), writeRequestFile(t, syntheticRequestBody), hexSHA(body))
 	if err != nil {
@@ -221,6 +235,26 @@ func TestSubmitSendsExactBytesOnce(t *testing.T) {
 	}
 	if string(req.body) != string(body) {
 		t.Fatalf("sent bytes differ from the approved file:\n%q\n%q", req.body, body)
+	}
+}
+
+func TestSubmitReadsReceiptAfterFlushedHeaders(t *testing.T) {
+	server := &submitServer{respond: func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		w.WriteHeader(http.StatusAccepted)
+		w.(http.Flusher).Flush()
+		select {
+		case <-r.Context().Done():
+		case <-time.After(25 * time.Millisecond):
+			io.WriteString(w, `{"request_hash":"`+syntheticID+`"}`)
+		}
+	}}
+	client, _ := newTestClient(t, server)
+	id, err := client.Submit(context.Background(), writeRequestFile(t, syntheticRequestBody), hexOfBody(syntheticRequestBody))
+	if err != nil || id != syntheticID {
+		t.Fatalf("id=%q err=%v, want the accepted build ID", id, err)
+	}
+	if got := server.methods(); len(got) != 1 || got[0] != http.MethodPost {
+		t.Fatalf("methods=%v, want exactly one POST", got)
 	}
 }
 
@@ -255,6 +289,12 @@ func TestSubmitUnknownDoesNotReplay(t *testing.T) {
 		}},
 		{name: "invalid request hash", unknown: true, respond: func(w http.ResponseWriter, r *http.Request, body []byte) {
 			respond(w, http.StatusAccepted, `{"request_hash":"zzz","detail":"queued"}`)
+		}},
+		{name: "duplicate request hashes", unknown: true, respond: func(w http.ResponseWriter, r *http.Request, body []byte) {
+			respond(w, http.StatusAccepted, `{"request_hash":"`+hex64a+`","request_hash":"`+syntheticID+`"}`)
+		}},
+		{name: "case folded request hash", unknown: true, respond: func(w http.ResponseWriter, r *http.Request, body []byte) {
+			respond(w, http.StatusAccepted, `{"REQUEST_HASH":"`+syntheticID+`"}`)
 		}},
 		{name: "unexpected 200", unknown: true, respond: func(w http.ResponseWriter, r *http.Request, body []byte) {
 			respond(w, http.StatusOK, `{"detail":"done"}`)
@@ -311,29 +351,33 @@ func TestSubmitUnknownDoesNotReplay(t *testing.T) {
 		}
 	})
 
-	t.Run("cancellation is distinct from unknown", func(t *testing.T) {
-		client, server := newCase(func(w http.ResponseWriter, r *http.Request, body []byte) {
-			select {
-			case <-r.Context().Done():
-			case <-time.After(5 * time.Second):
-				t.Error("server request was never canceled")
-			}
-		})
+	t.Run("cancellation after receipt leaves the outcome unknown", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
-		go func() {
-			for server.count() == 0 {
-				runtime.Gosched()
+		defer cancel()
+		client, server := newCase(func(w http.ResponseWriter, r *http.Request, body []byte) {
+			if string(body) != syntheticRequestBody {
+				t.Errorf("service did not receive the approved body")
 			}
 			cancel()
-		}()
+			// Returning earlier would send an implicit 200 that can race cancellation.
+			<-r.Context().Done()
+		})
 		_, err := client.Submit(ctx, writeRequestFile(t, syntheticRequestBody), hexOfBody(syntheticRequestBody))
-		if err == nil {
-			t.Fatal("expected an error")
+		if !errors.Is(err, ErrOutcomeUnknown) || !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected a canceled submit with unknown outcome, got %v", err)
 		}
-		// Either the cancellation propagated or the outcome became
-		// unknown; both must be classified, never a silent retry.
-		if !errors.Is(err, context.Canceled) && !errors.Is(err, ErrOutcomeUnknown) {
-			t.Fatalf("err=%v", err)
+		if got := server.methods(); len(got) != 1 || got[0] != http.MethodPost {
+			t.Fatalf("methods=%v, want exactly one POST", got)
+		}
+	})
+
+	t.Run("an already canceled context sends nothing", func(t *testing.T) {
+		client, server := newCase(nil)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		_, err := client.Submit(ctx, writeRequestFile(t, syntheticRequestBody), hexOfBody(syntheticRequestBody))
+		if !errors.Is(err, context.Canceled) || errors.Is(err, ErrOutcomeUnknown) || server.count() != 0 {
+			t.Fatalf("err=%v, requests=%d, want canceled before send", err, server.count())
 		}
 	})
 }

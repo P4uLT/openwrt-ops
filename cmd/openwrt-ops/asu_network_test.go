@@ -92,11 +92,11 @@ func TestASUStatusCLI(t *testing.T) {
 		out := stdout.String()
 		for _, want := range []string{
 			"State: done\n",
-			"Target: bcm27xx/bcm2711\n",
-			"Profile: rpi-4\n",
+			`Target: "bcm27xx/bcm2711"` + "\n",
+			`Profile: "rpi-4"` + "\n",
 			`Bin dir: "synthetic-bin-dir"` + "\n",
-			`- "openwrt-synthetic-rpi-4-squashfs-factory.img.gz" squashfs factory 16219404 bytes`,
-			`- "openwrt-synthetic-rpi-4-ext4-sysupgrade.img.gz" ext4 sysupgrade 8388608 bytes`,
+			`- "openwrt-synthetic-rpi-4-squashfs-factory.img.gz" "squashfs" "factory" 16219404 bytes`,
+			`- "openwrt-synthetic-rpi-4-ext4-sysupgrade.img.gz" "ext4" "sysupgrade" 8388608 bytes`,
 		} {
 			if !strings.Contains(out, want) {
 				t.Fatalf("stdout must contain %q, got %q", want, out)
@@ -107,6 +107,25 @@ func TestASUStatusCLI(t *testing.T) {
 		}
 		if net.statusCalls != 1 {
 			t.Fatalf("expected one status call, got %d", net.statusCalls)
+		}
+	})
+
+	t.Run("service strings stay on their own lines", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		net := &fakeASUNetwork{status: func(context.Context, string) (asuclient.BuildStatus, error) {
+			status := doneStatus()
+			value := "synthetic\n\x1b[2J"
+			status.Target, status.Profile = value, value
+			status.Images[0].Filesystem, status.Images[0].Type, status.Images[0].SHA256 = value, value, value
+			return status, nil
+		}}
+		code := runNetworkCLI(&stdout, &stderr, net, []string{"asu", "status", id})
+		out := stdout.String()
+		if code != 0 || stderr.Len() != 0 || strings.Contains(out, "\x1b") || strings.Count(out, "\n") != 7 {
+			t.Fatalf("exit=%d stdout=%q stderr=%q; metadata must not escape its output line", code, out, stderr.String())
+		}
+		if strings.Count(out, `"synthetic\n\x1b[2J"`) != 5 {
+			t.Fatalf("stdout must quote each service string: %q", out)
 		}
 	})
 
@@ -356,7 +375,7 @@ func TestASUSubmitCLI(t *testing.T) {
 	t.Run("unknown outcome is distinct and never advises resending", func(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		net := newFake(func(context.Context, string, string) (string, error) {
-			return "", asuclient.ErrOutcomeUnknown
+			return "", errors.Join(asuclient.ErrOutcomeUnknown, context.Canceled)
 		})
 		code := runNetworkCLI(&stdout, &stderr, net, []string{"asu", "submit", "request.json", "--sha256", sha})
 		if code != 1 || stdout.Len() != 0 {

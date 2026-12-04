@@ -1,9 +1,8 @@
 # Attended Sysupgrade (ASU) build service reference
 
-This page describes the upstream ASU HTTP service and the behavior verified
-against it on 2026-12-03 with one approved build. It is reference material
-for the service and the implemented offline CLI support. The `openwrt-ops`
-CLI does not submit builds, download images, or flash devices.
+This reference separates the upstream API, observations from one approved
+build on 2026-12-03, and the CLI's supported behavior. For the operator
+sequence, see [requesting and fetching an ASU image](../README.md#requesting-and-fetching-an-asu-image).
 
 ## Service and contract
 
@@ -14,7 +13,7 @@ contract is published as an OpenAPI 3.1.0 document at
 | Endpoint | Method | Purpose |
 | --- | --- | --- |
 | `/api/v1/build` | POST | Submit one build request. |
-| `/api/v1/build/{request_hash}` | GET | Poll the status of one submitted request. |
+| `/api/v1/build/{request_hash}` | GET | Check the status of one submitted request. |
 | `/store/{bin_dir}/{name}` | GET | Download one produced image artifact. |
 
 The request body schema is `BuildRequest`. Required fields: `version`,
@@ -51,16 +50,6 @@ not a guaranteed contract.
    `sysupgrade`), `size`, and `sha256`. The response also provides
    `bin_dir`; artifacts are stored at `/store/{bin_dir}/{name}`.
 
-Before submission, obtain explicit approval for the exact request and its
-status checks. The request may be publicly observable on the shared service.
-Send only fields you intend to publish; never include private configuration.
-
-For an approved submission:
-
-- Submit once, then poll. Do not resubmit to "retry"; a 202 already accepted
-  the request. Treat an ambiguous transport result as unknown and inspect the
-  saved response before any further request.
-
 ## Select the artifact explicitly
 
 In the verified 2026-12-03 build, `filesystem: "squashfs"` was echoed and
@@ -80,13 +69,10 @@ is not established for other builds. When consuming the response:
   image. Matching it verifies the transfer, not authenticity. The verified
   custom build provided no signature; stock release images publish signed
   checksums. Do not use stock-image checksums for a custom build.
-- Downloads from the service can be slow. Budget a total time limit larger
-  than the transfer, and persist progress and response headers during the
-  transfer, not only at completion. In the verified session a 180-second
-  budget truncated a transfer at about one third of the file.
-- A `Range` resume can be answered with HTTP 200 and the full body, without
-  `Content-Range` (observed 2026-12-03). Never append a 200 body to a partial
-  file. Either restart the full download or stop for an explicit decision.
+- In the observed build, a 180-second deadline interrupted the transfer
+  about one third through. The service answered a later `Range` request
+  with HTTP 200 and the full body, without `Content-Range`. A 200 response
+  cannot be appended to a partial file. The CLI does not attempt resume.
 
 ## Verify an image offline before any installation
 
@@ -114,102 +100,115 @@ their own approval and verification; this repository does not automate them.
 
 ## CLI support
 
-The `openwrt-ops` CLI implements request preparation, one-shot build
-submission, single build status lookup, verified image download, and
-offline image verification. It does not flash devices.
+Only `asu submit`, `asu status`, and `asu fetch` contact ASU, and only on
+explicit invocation. They use the fixed HTTPS service with no endpoint
+override. The CLI does not follow redirects, retry, or poll. Metadata
+requests have a 30-second budget through the response body; decoded
+metadata bodies are limited to 8 MiB. Build IDs are 64 lowercase hex digits.
 
-- `asu prepare <manifest.json> --version-code <rev> [--filesystem <name>] [-o request.json]`
-  renders the exact request body from a validated public manifest, prints
-  the build endpoint and the SHA-256 of the request bytes, and sends
-  nothing. The revision guard is required input; the CLI will not fetch
-  one. `--filesystem` defaults to `squashfs`. `-o` writes the body to a
-  new file only and refuses to overwrite. Without `-o`, the body is not
-  printed or saved. The manifest must match the repository's RPi4 contract;
-  the CLI adds `version_code` and `filesystem` but does not support the
-  service's custom repositories or first-boot script fields.
-- `image verify [--sha256 <hex>] [--max-expand-mib <n>] <image.img.gz>`
-  accepts a regular local gzip file up to 1 GiB. It checks bounded gzip
-  expansion with a CRC check, ordered and non-overlapping DOS/MBR partitions
-  with no empty slots between table entries, exactly one type-`0x83` rootfs
-  partition, and a SquashFS v4 superblock whose declared data fits in the
-  partition and expanded image. It does not verify ext4 or the other
-  filesystem selectors accepted by `asu prepare`. It optionally compares
-  the SHA-256 of the stored
-  gzip bytes against `--sha256`. Comparing the reported size against the
-  service response and supplying its SHA-256 with `--sha256` remain manual
-  steps. Without `--sha256`, no comparison with an expected digest occurs.
-  `--max-expand-mib` defaults to 1536 MiB and accepts integers from 1 through
-  8796093022207; values outside that range are rejected. A partition end
-  beyond the expanded image is reported as padding, not corruption, if the
-  structural checks pass.
+Use owner-controlled directories for local request files and output paths.
+Fetch assumes other users cannot replace the temporary file or its parent
+directory during verification. The Task wrappers reserve the
+`OPENWRT_OPS_TASK_` environment variable prefix for internal forwarding.
+Leave those variables unset in the calling shell.
 
-- `asu status <build-id>` performs exactly one GET against
-  `/api/v1/build/<id>` on the public service, using the fixed HTTPS
-  origin with no endpoint override. It reports the projected state and
-  image summaries: `done`, `pending`, an explicit build failure, or
-  not found (possibly expired). A 202 response is reported as pending;
-  HTTP 404/410 as not found; a 200 body with `detail` and
-  `imagebuilder_status` both `done` is reported as done, with the echoed
-  `target`, `request.target`, `request.profile`, `bin_dir`, and image
-  entries (name, filesystem, type, size, SHA-256). Any other marker
-  combination fails closed instead of being guessed. It never prints
-  build logs, echoed requests, or raw response bodies, and never polls or
-  retries. These state rules are the combinations this client supports,
-  not a claim about every live ASU version. There is no status Taskfile
-  automation for waiting: look again manually. The build may be publicly
-  observable on the shared service.
+The offline gate tests the CLI with synthetic inputs and loopback HTTP
+servers. The upstream observations above came from a separate approved
+build, not from those tests. Neither verifies first boot or hardware.
 
-- `asu fetch <build-id> -o <image.img.gz>` performs its own single
-  status lookup plus one artifact download from the fixed public origin
-  (no endpoint override, redirects refused). It requires a completed
-  build whose top-level and request target are `bcm27xx/bcm2711` and
-  whose request profile is `rpi-4`, and exactly one image entry with
-  `filesystem` `squashfs` and `type` `factory`; decoy ext4 or sysupgrade
-  entries never win, and duplicate matches are refused as ambiguous.
-  `bin_dir` and `name` must each be one safe ASCII filename segment
-  (no separators, traversal, dotfiles, or encoding tricks), the name
-  must end in `.img.gz`, the declared size must be between 1 byte and
-  256 MiB, and the digest a lowercase 64-digit hex SHA-256. The store
-  path is built from those segments; response URLs are never used. The
-  artifact is streamed into a mode-0600 temporary file in the
-  destination directory under a 20-minute transfer budget that stays
-  active through verification; short or surplus transfers are refused.
-  The stored bytes must match the declared size and digest, expand
-  within 1536 MiB, and hold an MBR with exactly the expected 1024 MiB
-  type-`0x83` rootfs and a SquashFS v4 superblock. Publication is a
-  hard link: atomic, create-if-absent, never replacing an existing
-  path (including one created during the transfer), with the temporary
-  file always removed. A filesystem that cannot hard-link fails
-  explicitly. The digest proves transfer integrity, not authenticity.
-  No retry, resume, or fallback occurs.
+### `asu prepare`
 
-- `asu submit <request.json> --sha256 <approved-hex>` accepts one bounded
-  regular local file up to 1 MiB. The file must be UTF-8 and a single
-  JSON object with unique keys containing exactly the nine prepared
-  fields; any other field — including the service-supported custom
-  `repositories`, `defaults`, and first-boot script fields — is rejected.
-  The seven manifest fields must satisfy the supported RPi4 contract,
-  `version_code` the revision-guard pattern, and `filesystem` a
-  supported selector. The approved `--sha256` is required and must match
-  the SHA-256 of the exact bytes read from the file; those same bytes
-  are then sent once as `application/json` in a single POST to
-  `/api/v1/build` on the fixed public origin (no endpoint override,
-  redirects refused, metadata-size limits on the response). Only an
-  observed HTTP 202 carrying a valid 64-digit hex `request_hash` is an
-  acceptance; that hash is printed as the build identifier. HTTP 400/422
-  are definitive refusals. Anything else after the send — a lost
-  connection, an unreadable or hash-less acceptance, a redirect, or an
-  unexpected status — is reported as an unknown outcome: the service
-  may have accepted the request. The command never retries, polls, or
-  resends; a resend needs a new explicit approval. The service is
-  shared: submitted requests and their builds may be publicly
-  observable. The request is never printed or logged by the CLI.
+`asu prepare <manifest.json> --version-code <rev> [--filesystem <name>] [-o request.json]`
 
-Network operations are now submit, status, and fetch; all are explicit,
-one-shot, and only run when the operator invokes them. Nothing is
-automated on their behalf, and no task in the default verification
-graph performs network I/O. Flashing and first boot remain outside the
-CLI.
+The command renders the request from a validated RPi4 manifest and prints
+its endpoint and SHA-256 without contacting the service. It requires a
+revision guard matching `[\w.,-]+` and accepts the listed filesystem
+selectors, defaulting to `squashfs`. It never fetches the revision.
+Without `-o`, it neither saves nor prints the body. With `-o`, it writes a
+new file only. It adds `version_code` and `filesystem` to the seven public
+manifest fields; it does not support custom repositories or first-boot
+scripts.
+
+### `asu submit`
+
+`asu submit <request.json> --sha256 <approved-hex>`
+
+The request must be a regular local file of at most 1 MiB. It must contain
+one UTF-8 JSON object with unique keys and exactly the nine prepared fields.
+The seven manifest fields must meet the RPi4 contract. The two added fields
+must meet the preparation rules. Extra fields, including service-supported
+`repositories` and `defaults`, are rejected.
+
+Approval applies to the SHA-256 of the exact file bytes, not to equivalent
+JSON. The required `--sha256` accepts upper- or lowercase hex. The CLI
+validates the file and digest before sending those same bytes once as
+`application/json` in a single POST. The CLI does not print the request.
+The submitted request and build may be publicly observable.
+
+| Result | Meaning |
+| --- | --- |
+| HTTP 202 with one valid `request_hash` | Accepted; the CLI prints the hash as `Build ID:` for `status` and `fetch`. |
+| HTTP 400 or 422 | The service refused the request. |
+| Other status, transport loss or cancellation after the attempt starts, or unreadable or invalid acceptance | Outcome unknown. The service may already have accepted the request. Stop; do not resend. Any later submission requires new explicit approval. |
+
+### `asu status`
+
+`asu status <build-id>` sends one GET to `/api/v1/build/<id>`.
+
+| Response | CLI result |
+| --- | --- |
+| HTTP 202 | Pending. |
+| HTTP 404 or 410 | Not found (possibly expired). |
+| HTTP 200, `detail` and `imagebuilder_status` both `done` | Done if the request target and profile are present. |
+| HTTP 200, both markers `failed` | Explicit build failure. |
+| HTTP 200, both markers in `queued`, `pending`, `running`, `building` | Pending. |
+
+Conflicting, missing, or unknown markers on HTTP 200 are rejected. For a
+completed build the CLI prints the target, request profile, build directory,
+and image summaries. It does not print build logs, echoed requests, or
+raw response bodies. These rules describe the CLI, not all ASU versions.
+
+### `asu fetch`
+
+`asu fetch <build-id> -o <image.img.gz>` does one status lookup, then one
+artifact GET if selection succeeds. The build must be complete, both
+target fields must be `bcm27xx/bcm2711`, and the request profile must be
+`rpi-4`. Exactly one image must match `filesystem: squashfs` and
+`type: factory`. Ext4 and sysupgrade images are not matches.
+
+`bin_dir` and `name` must each match `[A-Za-z0-9][A-Za-z0-9._-]*`.
+The name must end in `.img.gz`, the declared size must be 1 byte to
+256 MiB, and the SHA-256 must be 64 lowercase hex digits. The CLI builds
+the store path from those segments and ignores response-supplied URLs.
+
+The 20-minute artifact budget covers download and verification. The CLI
+streams into a mode-0600 temporary file in the destination directory. It
+requires the exact declared size and digest, at most 1536 MiB of expanded
+data, and the offline image checks below with a 1024 MiB rootfs partition.
+It checks for cancellation before publishing with a hard link. The link
+creates the destination atomically without replacing an existing path,
+even if that path appeared during transfer. If the filesystem cannot
+create the link, the CLI fails instead of falling back. It removes the
+temporary file after success or failure. There is no resume or fallback
+transfer. The service digest checks integrity, not authenticity.
+
+### `image verify`
+
+`image verify [--sha256 <hex>] [--max-expand-mib <n>] <image.img.gz>`
+
+The command reads a regular local gzip file up to 1 GiB. It checks bounded
+gzip expansion and CRC integrity, ordered and non-overlapping DOS/MBR
+partitions with no gaps between occupied slots, and exactly one type-`0x83`
+rootfs partition. The SquashFS v4 superblock must declare data that fits in
+the partition and the expanded image. The verifier does not support ext4
+or other filesystem selectors. It reports a partition end beyond the
+expanded image as padding if the structural checks pass.
+
+`--max-expand-mib` defaults to 1536 MiB and accepts integers from 1 through
+8796093022207. With `--sha256`, the CLI compares the compressed file's
+SHA-256 to the supplied digest. Without it, there is no comparison with an
+expected digest. Comparing the reported size with service metadata and
+supplying the digest remain manual when using `image verify`.
 
 ## Sources
 

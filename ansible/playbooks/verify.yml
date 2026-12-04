@@ -1,0 +1,25 @@
+---
+- name: Verify the controller with the synthetic inventory
+  hosts: fixture
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Assert the inventory and connection are fixture-only
+      ansible.builtin.assert:
+        that:
+          - groups.all == ['fixture']
+          - ansible_connection == 'local'
+        quiet: true
+
+    - name: Inspect the inventory file through the local connection
+      ansible.builtin.stat:
+        path: "{{ inventory_file }}"
+      vars:
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+      register: fixture_inventory
+
+    - name: Assert the inventory file exists locally
+      ansible.builtin.assert:
+        that:
+          - fixture_inventory.stat.isreg | default(false)
+        quiet: true

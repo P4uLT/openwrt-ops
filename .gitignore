@@ -3,6 +3,8 @@
 /backups/
 /artifacts/
 /build/
+/ansible/.venv/
+/ansible/collections/vendors/
 .age.key.txt*
 .env
 .env.*

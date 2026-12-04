@@ -1,0 +1,12 @@
+---
+- name: Verify the encrypted inventory canary
+  hosts: fixture
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Assert the synthetic canary decrypted through inventory
+      ansible.builtin.assert:
+        that:
+          - sops_canary == 'synthetic-fixture'
+        quiet: true
+      no_log: true

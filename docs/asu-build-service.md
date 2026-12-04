@@ -107,6 +107,7 @@ requests have a 30-second budget through the response body; decoded
 metadata bodies are limited to 8 MiB. Build IDs are 64 lowercase hex digits.
 
 Use owner-controlled directories for local request files and output paths.
+Keep real build evidence in [ignored local storage](firmware-review.md#keep-documentation-examples-and-local-evidence-separate).
 Fetch assumes other users cannot replace the temporary file or its parent
 directory during verification. The Task wrappers reserve the
 `OPENWRT_OPS_TASK_` environment variable prefix for internal forwarding.
@@ -120,7 +121,8 @@ build, not from those tests. Neither verifies first boot or hardware.
 
 `asu prepare <manifest.json> --version-code <rev> [--filesystem <name>] [-o request.json]`
 
-The command renders the request from a validated RPi4 manifest and prints
+The command renders the request from a manifest that meets the
+[firmware validation contract](firmware-review.md#cli-support). It prints
 its endpoint and SHA-256 without contacting the service. It requires a
 revision guard matching `[\w.,-]+` and accepts the listed filesystem
 selectors, defaulting to `squashfs`. It never fetches the revision.
@@ -135,8 +137,8 @@ scripts.
 
 The request must be a regular local file of at most 1 MiB. It must contain
 one UTF-8 JSON object with unique keys and exactly the nine prepared fields.
-The seven manifest fields must meet the RPi4 contract. The two added fields
-must meet the preparation rules. Extra fields, including service-supported
+The seven manifest fields must meet the same validation contract as
+`asu prepare`. The two added fields must meet the preparation rules. Extra fields, including service-supported
 `repositories` and `defaults`, are rejected.
 
 Approval applies to the SHA-256 of the exact file bytes, not to equivalent

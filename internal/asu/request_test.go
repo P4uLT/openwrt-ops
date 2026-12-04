@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// publicManifest mirrors the committed firmware/argon.json manifest values.
+// publicManifest mirrors the public Raspberry Pi 4 example manifest.
 func publicManifest(t *testing.T) map[string]json.RawMessage {
 	t.Helper()
 	raw := []byte(`{

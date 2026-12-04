@@ -4,10 +4,17 @@ version: '3'
 
 tasks:
   firmware:validate:
-    desc: Validate the Raspberry Pi 4 candidate locally
+    desc: Validate a firmware manifest locally
+    requires:
+      vars: [MANIFEST]
+    preconditions:
+      - sh: test -n "$OPENWRT_OPS_TASK_MANIFEST"
+        msg: Set MANIFEST to the firmware manifest path.
     cmd: >-
       env {{.GO_OFFLINE}} go run ./cmd/openwrt-ops validate
-      firmware/argon.json
+      -- "$OPENWRT_OPS_TASK_MANIFEST"
+    env:
+      OPENWRT_OPS_TASK_MANIFEST: '{{.MANIFEST}}'
 
   backup:audit:
     desc: Audit the committed synthetic backup fixture locally

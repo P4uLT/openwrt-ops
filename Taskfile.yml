@@ -31,4 +31,6 @@ tasks:
       - task: go:test
       - task: build:bin
       - task: firmware:validate
+        vars:
+          MANIFEST: examples/rpi4/manifest.json
       - task: backup:audit

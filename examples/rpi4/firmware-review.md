@@ -11,7 +11,7 @@ installation guide or a qualified deployment.
 
 | Example parameter | Value |
 | --- | --- |
-| Manifest | [firmware/argon.json](../../firmware/argon.json) |
+| Manifest | [manifest.json](manifest.json) |
 | Release | OpenWrt 25.12.6 |
 | Target and profile | `bcm27xx/bcm2711`, `rpi-4` |
 | Requested layout | SquashFS, native writable overlay, 1024 MiB rootfs partition |

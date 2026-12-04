@@ -41,15 +41,27 @@ var filesystems = map[string]bool{
 
 func violation(message string) error { return fmt.Errorf("%w: %s", ErrRequest, message) }
 
+// ValidVersionCode reports whether versionCode is a non-empty revision
+// guard matching the pattern PrepareRequest enforces.
+func ValidVersionCode(versionCode string) bool {
+	return versionCode != "" && versionCodePattern.FindString(versionCode) == versionCode
+}
+
+// ValidFilesystem reports whether filesystem is one of the selectors
+// PrepareRequest accepts.
+func ValidFilesystem(filesystem string) bool {
+	return filesystems[filesystem]
+}
+
 // PrepareRequest renders the ASU build request body from an already
 // validated public manifest map. versionCode is the required revision
 // guard; filesystem is the required filesystem selector. The output bytes
 // are deterministic, so Digest is stable across runs.
 func PrepareRequest(data map[string]json.RawMessage, versionCode, filesystem string) ([]byte, error) {
-	if versionCodePattern.FindString(versionCode) == "" {
+	if !ValidVersionCode(versionCode) {
 		return nil, violation("version_code must match [\\w.,-]+ and must not be empty")
 	}
-	if !filesystems[filesystem] {
+	if !ValidFilesystem(filesystem) {
 		return nil, violation("filesystem must be one of the supported selectors")
 	}
 

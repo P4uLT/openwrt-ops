@@ -7,6 +7,7 @@ package imageverify
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -53,13 +54,25 @@ type Result struct {
 
 func violation(message string) error { return fmt.Errorf("%w: %s", ErrImage, message) }
 
-// Verify runs the offline pipeline on a regular local file: optional
-// SHA-256 comparison of the stored file bytes, bounded gzip expansion with
-// CRC verification, MBR parsing, and the SquashFS superblock check at the
-// rootfs partition. A partition end beyond the stored image is reported
-// with PartitionEndBeyondImage, not rejected: padded rootfs tables are the
-// native layout, not corruption.
+// Verify runs the offline pipeline with a background context. It keeps
+// its exact checks and semantics; VerifyContext is the context-aware
+// entry point.
 func Verify(path string, opts Options) (*Result, error) {
+	return VerifyContext(context.Background(), path, opts)
+}
+
+// VerifyContext runs the offline pipeline on a regular local file under
+// a context: optional SHA-256 comparison of the stored file bytes,
+// bounded gzip expansion with CRC verification, MBR parsing, and the
+// SquashFS superblock check at the rootfs partition. A partition end
+// beyond the stored image is reported with PartitionEndBeyondImage, not
+// rejected: padded rootfs tables are the native layout, not corruption.
+// A done context fails the read stages with the context error instead of
+// an image violation.
+func VerifyContext(ctx context.Context, path string, opts Options) (*Result, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if opts.MaxExpandBytes <= 0 {
 		opts.MaxExpandBytes = DefaultMaxExpandBytes
 	}
@@ -85,8 +98,11 @@ func Verify(path string, opts Options) (*Result, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, violation("image is not a regular file")
 	}
-	body, err := io.ReadAll(io.LimitReader(file, maxInputBytes+1))
+	body, err := io.ReadAll(io.LimitReader(&ctxReader{ctx: ctx, r: file}, maxInputBytes+1))
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
 		return nil, violation("cannot read image")
 	}
 	if int64(len(body)) > maxInputBytes {
@@ -99,8 +115,11 @@ func Verify(path string, opts Options) (*Result, error) {
 		}
 	}
 
-	expandedBytes, expandedDigest, err := expand(body, opts.MaxExpandBytes)
+	expandedBytes, expandedDigest, err := expand(ctx, body, opts.MaxExpandBytes)
 	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
@@ -109,10 +128,30 @@ func Verify(path string, opts Options) (*Result, error) {
 		ExpandedBytes:  expandedBytes,
 		ExpandedSHA256: expandedDigest,
 	}
-	if err := inspect(body, result); err != nil {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := inspect(ctx, body, result); err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	return result, nil
+}
+
+// ctxReader fails a read as soon as its context is done, so a canceled
+// verification stops streaming image bytes instead of running to completion.
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c *ctxReader) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.r.Read(p)
 }
 
 // boundedHash counts and hashes the expanded stream and rejects any chunk
@@ -133,14 +172,21 @@ func (w *boundedHash) Write(p []byte) (int, error) {
 }
 
 // expand streams the gzip body once, verifying the CRC at stream end and
-// enforcing the expanded-size bound during the copy.
-func expand(body []byte, maxExpandBytes int64) (int64, string, error) {
-	reader, err := gzip.NewReader(bytes.NewReader(body))
+// enforcing the expanded-size bound during the copy. A done context fails
+// the stream with the context error.
+func expand(ctx context.Context, body []byte, maxExpandBytes int64) (int64, string, error) {
+	reader, err := gzip.NewReader(&ctxReader{ctx: ctx, r: bytes.NewReader(body)})
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return 0, "", ctxErr
+		}
 		return 0, "", violation("cannot decode the gzip stream")
 	}
 	counter := &boundedHash{remaining: maxExpandBytes, digest: sha256.New()}
 	if _, err := io.Copy(counter, reader); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return 0, "", ctxErr
+		}
 		if errors.Is(err, ErrImage) {
 			return 0, "", err
 		}
@@ -152,13 +198,19 @@ func expand(body []byte, maxExpandBytes int64) (int64, string, error) {
 // inspect walks the expanded stream a second time for the structure
 // checks: MBR signature and entries, exactly one type-83 rootfs, and the
 // SquashFS superblock at the rootfs offset.
-func inspect(body []byte, result *Result) error {
-	reader, err := gzip.NewReader(bytes.NewReader(body))
+func inspect(ctx context.Context, body []byte, result *Result) error {
+	reader, err := gzip.NewReader(&ctxReader{ctx: ctx, r: bytes.NewReader(body)})
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		return violation("cannot decode the gzip stream")
 	}
 	var mbr [512]byte
 	if _, err := io.ReadFull(reader, mbr[:]); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		return violation("cannot read the partition table")
 	}
 	if mbr[510] != 0x55 || mbr[511] != 0xAA {
@@ -227,10 +279,16 @@ func inspect(body []byte, result *Result) error {
 	offset := parts[rootfs].Start * 512
 	// The first 512 bytes were consumed above; skip the remaining gap.
 	if _, err := io.CopyN(io.Discard, reader, int64(offset)-512); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		return violation("cannot reach the rootfs partition")
 	}
 	var superblock [96]byte
 	if _, err := io.ReadFull(reader, superblock[:]); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		return violation("cannot read the filesystem superblock")
 	}
 	if binary.LittleEndian.Uint32(superblock[0:4]) != 0x73717368 {

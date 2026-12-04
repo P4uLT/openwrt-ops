@@ -5,12 +5,7 @@ and planning recovery for upstream OpenWrt routers.
 
 ## Scope
 
-- The firmware validator currently enforces the Raspberry Pi 4 candidate
-  contract. It isn't a generic validator for other targets.
-- The [minimal RPi4 example](examples/rpi4/firmware-review.md) keeps the
-  native baseline and requests LuCI HTTPS, an optional alternative theme,
-  and btop. These example choices aren't universal recommendations or
-  hardware qualification.
+- Firmware commands take explicit inputs. See the [firmware support limits](docs/firmware-review.md#cli-support) before choosing a target.
 - Dual boot, A/B partitions, EEPROM or boot-order changes, and self-hosted
   Attended Sysupgrade are out of scope.
 - For backup audit and migration, the only supported input format is the native
@@ -39,18 +34,17 @@ MISE_OFFLINE=1 mise exec -- task verify
 ```
 
 This checks Go formatting, runs `go vet` and the unit tests, builds the
-static binary, validates `firmware/argon.json`, and audits the committed
-synthetic backup fixture. A successful validation reports that the manifest
-matches the local contract; the fixture audit does not qualify a real backup.
+static binary, validates the public example, and audits a synthetic backup.
+These checks don't qualify a deployment or a real backup.
 
-To run just the candidate check:
+To check a manifest, set `MANIFEST_FILE` to its path and run:
 
 ```sh
-MISE_OFFLINE=1 mise exec -- task firmware:validate
+MISE_OFFLINE=1 mise exec -- task firmware:validate MANIFEST="$MANIFEST_FILE"
 ```
 
-An installed `openwrt-ops` binary can also check a manifest directly with
-`openwrt-ops validate firmware/argon.json`.
+The task has no default manifest. With an installed CLI, use
+`openwrt-ops validate "$MANIFEST_FILE"`.
 
 ## Building the binary
 
@@ -83,28 +77,61 @@ and anomalies. It never prints member contents. See the
 [runbook](docs/runbooks/audit-openwrt-backup.md) for handling a real backup;
 `task backup:audit` checks only the committed synthetic fixture.
 
-## Preparing an ASU request
+## Requesting and fetching an ASU image
 
-With the CLI built as above, prepare and save the exact Attended Sysupgrade
-build request for the public manifest without sending it:
+Choose a manifest within the [current firmware support limits](docs/firmware-review.md#cli-support).
+Set `MANIFEST_FILE` to its path. Build the CLI offline with
+`MISE_OFFLINE=1 mise exec -- task build:bin`, then run each step separately.
+Use paths in a directory you control. Do not send private configuration to
+the shared ASU service: requests and builds may be publicly observable.
 
-```sh
-mkdir -p private
-./build/openwrt-ops asu prepare firmware/argon.json \
-  --version-code REVISION_CODE -o private/asu-request.json
-```
+1. **Prepare offline.** Set `REVISION_CODE` to the expected revision of the
+   target release. Set `REQUEST_FILE` to a new path in your local directory.
 
-Replace `REVISION_CODE` with the revision of the release being targeted;
-a mismatch makes a later service build fail rather than producing another
-revision. Preparation alone does not check the revision against the service.
-`--version-code` is required: the CLI never fetches the current revision and
-will not invent a guard. `--filesystem` selects the root filesystem (default
-`squashfs`). The command prints the build endpoint, the SHA-256 of the exact
-request bytes, and `Nothing was sent.` — it performs no network requests.
-`-o` writes the body to a new file; an existing file is refused, never
-overwritten. Without `-o`, the command prints only the endpoint and digest,
-not the request body. Submitting the request requires separate approval;
-the CLI does not automate it.
+   ```sh
+   ./build/openwrt-ops asu prepare "$MANIFEST_FILE" \
+     --version-code "$REVISION_CODE" -o "$REQUEST_FILE"
+   ```
+
+   The CLI saves the request, prints its SHA-256, and sends nothing. It does
+   not look up or confirm the revision.
+
+2. **Submit once, after approval.** Review the saved file and obtain
+   explicit approval for its exact SHA-256. Set `APPROVED_SHA256` to that
+   digest. The CLI checks the digest and sends those same bytes once.
+
+   ```sh
+   task asu:submit REQUEST="$REQUEST_FILE" SHA256="$APPROVED_SHA256"
+   ```
+
+   Save the printed `Build ID:` value. **If the outcome is unknown, stop.
+   Do not resend.** The service may already have accepted the request;
+   any later submission requires new explicit approval.
+
+3. **Check the build.** For an approved status check, set `BUILD_ID` to
+   the returned ID or to the ID of an existing build.
+
+   ```sh
+   task asu:status BUILD_ID="$BUILD_ID"
+   ```
+
+   If pending, check again manually later. If failed or not found, stop.
+
+4. **Fetch the verified image.** When the build is complete and the
+   download is approved, set `IMAGE_OUT` to a new path in your directory.
+
+   ```sh
+   task asu:fetch BUILD_ID="$BUILD_ID" OUT="$IMAGE_OUT"
+   ```
+
+   Fetch makes its own status check, so a separate status call is optional
+   for a known build ID. Fetch refuses incomplete builds and never replaces
+   an existing path. The service digest checks transfer integrity, not
+   authenticity.
+
+Neither `default` nor `verify` contacts ASU. See the
+[ASU reference](docs/asu-build-service.md#cli-support) for command limits,
+response meanings, and how the CLI verifies an image.
 
 ## Verifying an image offline
 
@@ -139,27 +166,11 @@ To use the tool, start with the commands above, the
 [firmware review method](docs/firmware-review.md). These describe current
 behavior, evidence requirements, and limits.
 
-The [ASU build service reference](docs/asu-build-service.md) records the
-upstream build contract and image-verification methods verified on 2026-12-03.
-The CLI implements the offline parts of that workflow — request preparation
-and image verification — and does not submit builds or download images.
+The [Raspberry Pi 4 worked example](examples/rpi4/firmware-review.md) shows
+one public manifest, its package choices, and the evidence behind them. It
+isn't an installation guide or an operational log.
 
-For a worked example, see the
-[minimal RPi4 firmware review](examples/rpi4/firmware-review.md). The
-[public manifest](firmware/argon.json) requests only `luci-ssl`,
-`luci-theme-material`, and `btop`, retaining upstream defaults with
-`diff_packages: false`. The theme and monitor illustrate optional additions;
-they aren't required to boot. The review distinguishes published native
-components from explicit requests. It isn't an installation guide or an
-operational log.
-
-Real backups, local hardware findings, and deployment progress belong under
-ignored `private/`, not in the public documentation or example.
-
-## Status
-
-The validator checks manifest structure and the first target's rules. It
-doesn't confirm release or package availability, image compatibility, or
-hardware behavior. It doesn't submit builds, flash devices, or contact a
-router. The audit reports an archive's inventory locally; it doesn't
-validate all UCI semantics or prove that a restore will work.
+Follow the [boundary for local evidence](docs/firmware-review.md#keep-documentation-examples-and-local-evidence-separate)
+for real manifests, backups, and device findings. The repository skill
+[`identity-separation`](.agents/skills/identity-separation/SKILL.md) applies
+this boundary when changing tooling or docs.

@@ -4,13 +4,71 @@ version: '3'
 
 tasks:
   firmware:validate:
-    desc: Validate the Raspberry Pi 4 candidate locally
+    desc: Validate a firmware manifest locally
+    requires:
+      vars: [MANIFEST]
+    preconditions:
+      - sh: test -n "$OPENWRT_OPS_TASK_MANIFEST"
+        msg: Set MANIFEST to the firmware manifest path.
     cmd: >-
       env {{.GO_OFFLINE}} go run ./cmd/openwrt-ops validate
-      firmware/argon.json
+      -- "$OPENWRT_OPS_TASK_MANIFEST"
+    env:
+      OPENWRT_OPS_TASK_MANIFEST: '{{.MANIFEST}}'
 
   backup:audit:
     desc: Audit the committed synthetic backup fixture locally
     cmd: >-
       env {{.GO_OFFLINE}} go run ./cmd/openwrt-ops audit
       internal/backupaudit/testdata/synthetic-backup.tar.gz
+
+  # Keep task inputs separate from the shell environment used for argv.
+  # Task 3 gives inherited environment variables precedence over task env.
+  asu:status:
+    desc: Check one ASU build by identifier (one network GET; no waiting loop)
+    requires:
+      vars: [BUILD_ID]
+    preconditions:
+      - sh: test -x ./build/openwrt-ops
+        msg: 'Build the executable first: task build:bin'
+      - sh: test -n "$OPENWRT_OPS_TASK_BUILD_ID"
+        msg: Set BUILD_ID to the returned build identifier.
+    cmd: ./build/openwrt-ops asu status -- "$OPENWRT_OPS_TASK_BUILD_ID"
+    env:
+      OPENWRT_OPS_TASK_BUILD_ID: '{{.BUILD_ID}}'
+
+  asu:fetch:
+    desc: Download and verify one completed ASU build's image
+    requires:
+      vars: [BUILD_ID, OUT]
+    preconditions:
+      - sh: test -x ./build/openwrt-ops
+        msg: 'Build the executable first: task build:bin'
+      - sh: test -n "$OPENWRT_OPS_TASK_BUILD_ID"
+        msg: Set BUILD_ID to the returned build identifier.
+      - sh: test -n "$OPENWRT_OPS_TASK_OUT"
+        msg: Set OUT to a new output path.
+    cmd: >-
+      ./build/openwrt-ops asu fetch -o "$OPENWRT_OPS_TASK_OUT" --
+      "$OPENWRT_OPS_TASK_BUILD_ID"
+    env:
+      OPENWRT_OPS_TASK_BUILD_ID: '{{.BUILD_ID}}'
+      OPENWRT_OPS_TASK_OUT: '{{.OUT}}'
+
+  asu:submit:
+    desc: Send one approved ASU build request (one POST; never retried)
+    requires:
+      vars: [REQUEST, SHA256]
+    preconditions:
+      - sh: test -x ./build/openwrt-ops
+        msg: 'Build the executable first: task build:bin'
+      - sh: test -n "$OPENWRT_OPS_TASK_REQUEST"
+        msg: Set REQUEST to the prepared request file.
+      - sh: test -n "$OPENWRT_OPS_TASK_SHA256"
+        msg: Set SHA256 to the approved request digest.
+    cmd: >-
+      ./build/openwrt-ops asu submit --sha256 "$OPENWRT_OPS_TASK_SHA256" --
+      "$OPENWRT_OPS_TASK_REQUEST"
+    env:
+      OPENWRT_OPS_TASK_REQUEST: '{{.REQUEST}}'
+      OPENWRT_OPS_TASK_SHA256: '{{.SHA256}}'

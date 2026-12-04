@@ -13,8 +13,8 @@ const validJSON = `{"distro":"openwrt","version":"25.12.6","target":"bcm27xx/bcm
 
 func TestLoader(t *testing.T) {
 	loader := NewLoader()
-	t.Run("candidate", func(t *testing.T) {
-		if data, err := loader.Load("../../firmware/argon.json"); err != nil || len(data) != 7 {
+	t.Run("public example", func(t *testing.T) {
+		if data, err := loader.Load("../../examples/rpi4/manifest.json"); err != nil || len(data) != 7 {
 			t.Fatalf("expected seven validated fields, got %d: %v", len(data), err)
 		}
 	})

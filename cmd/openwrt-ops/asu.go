@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,21 +13,30 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/P4uLT/openwrt-ops/internal/asu"
+	"github.com/P4uLT/openwrt-ops/internal/asuclient"
+	"github.com/P4uLT/openwrt-ops/internal/imageverify"
 )
 
 const prepareFailure = "error: cannot prepare ASU request\n"
 
-// newASUCmd groups the offline ASU capabilities. Everything it runs stays
-// local; no command in this group performs network requests.
-func newASUCmd(load func(string) (map[string]json.RawMessage, error)) *cobra.Command {
+// asuNetwork groups the production client's operations at CLI wiring only.
+// Individual commands receive only the operation they use.
+type asuNetwork interface {
+	Status(ctx context.Context, id string) (asuclient.BuildStatus, error)
+	Fetch(ctx context.Context, id, destination string) (imageverify.Result, error)
+	Submit(ctx context.Context, requestPath, approvedSHA256 string) (string, error)
+}
+
+// newASUCmd groups offline preparation and explicit network commands.
+func newASUCmd(load func(string) (map[string]json.RawMessage, error), net asuNetwork) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "asu",
-		Short: "Prepare Attended Sysupgrade requests locally",
+		Short: "Prepare Attended Sysupgrade requests locally or check a build",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return usageError{errors.New("a subcommand is required: prepare")}
+			return usageError{errors.New("a subcommand is required: prepare, status, fetch, or submit")}
 		},
 	}
-	cmd.AddCommand(newASUPrepareCmd(load))
+	cmd.AddCommand(newASUPrepareCmd(load), newASUStatusCmd(net.Status), newASUFetchCmd(net.Fetch), newASUSubmitCmd(net.Submit))
 	return cmd
 }
 

@@ -5,21 +5,29 @@ qualified for production. It covers source review before a build request,
 not installation or restoration. Keep configuration migration separate
 from the first isolated boot baseline.
 
-The CLI currently validates the repository's Raspberry Pi 4 contract only.
-This method doesn't add support for other targets. The
-[RPi4 worked example](../examples/rpi4/firmware-review.md) records dated
-findings for one manifest; its package list isn't a universal recommendation.
+The [Raspberry Pi 4 worked example](../examples/rpi4/firmware-review.md)
+records dated findings for one public manifest. Its package list isn't a
+universal recommendation.
 
 ## Keep documentation, examples, and local evidence separate
 
 | Location | Purpose |
 | --- | --- |
 | `docs/` | Tool behavior, review methods, limits, and safety conditions that another reader can use. |
-| `examples/rpi4/` | Public, target-specific evidence and choices, labeled with their scope and date. |
-| Ignored `private/` | Real backups, local hardware findings, deployment decisions, and operational progress. |
+| `examples/` | Public worked examples with their own manifests and scope. |
+| Ignored `private/` | Deployment manifests, backups, build receipts, artifacts, and device findings. |
 
 Use synthetic inputs for committed tests. Don't publish private-backup
 contents, member inventories, or local deployment findings as example data.
+
+## CLI support
+
+`validate`, `asu prepare`, and `asu submit` currently accept the Raspberry Pi 4
+manifest contract: target `bcm27xx/bcm2711`, profile `rpi-4`, and a 1024 MiB
+rootfs request. This is a tooling limit, not a deployment default or a claim
+of hardware qualification. The CLI doesn't verify package availability.
+See the [ASU CLI reference](asu-build-service.md#cli-support) for status,
+fetch, and image verification limits.
 
 ## Establish the fresh-image baseline
 
@@ -44,21 +52,19 @@ contents, member inventories, or local deployment findings as example data.
    Distinguish an accepted request field from a verified image property.
 6. Record available checksums, signature formats, and trusted-key verification
    requirements. Publication of a signature isn't successful verification.
-7. Run the existing offline manifest check from the repository root:
+7. For a manifest within the [CLI support limits](#cli-support), set
+   `MANIFEST_FILE` to its path. Run this check from the repository root:
 
    ```sh
-   MISE_OFFLINE=1 mise exec -- task firmware:validate
+   MISE_OFFLINE=1 mise exec -- task firmware:validate MANIFEST="$MANIFEST_FILE"
    ```
 
-   Success means the manifest matches the local first-target contract.
-   It doesn't check remote package availability, solve dependencies, request
-   a build, or qualify hardware.
+   Success means the manifest matches the local contract. It doesn't solve
+   dependencies, request a build, or qualify hardware.
 
-This produces a source-backed candidate review. Package availability permits
-continued preparation; it doesn't establish that the package set builds or
-boots. Use [`asu prepare`](../README.md#preparing-an-asu-request) to render a
-request offline. Submitting an ASU build request requires separate approval;
-the CLI doesn't submit one.
+Package availability doesn't establish that the package set builds or boots.
+Use the [ASU workflow](../README.md#requesting-and-fetching-an-asu-image) to
+prepare a request offline. Get separate approval before submitting it.
 
 After an approved build, artifact identity, checksums, signatures, package
 metadata, partition layout, and runtime behavior need their own verification.
@@ -83,9 +89,9 @@ Keep the distinction between firmware features and this repository's tooling:
 
 | Provided upstream | Added by this repository |
 | --- | --- |
-| Package manager, UCI, network services, and target drivers | A manifest with selected packages and a first-target offline contract check. |
+| Package manager, UCI, network services, and target drivers | A public example manifest and an offline contract check. |
 | Native configuration backup exported by LuCI or `sysupgrade -b` | Read-only local archive inventory and selected safety findings. |
-| ASU build service and firmware artifacts | Offline request preparation and SquashFS image verification; no submission or download. |
+| ASU build service and firmware artifacts | Request preparation, explicit submission and lookup, and verified download. |
 
 The worked example records the exact native packages and explicit choices.
 Don't present upstream features as functionality implemented by the CLI.

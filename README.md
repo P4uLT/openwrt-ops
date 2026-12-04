@@ -6,6 +6,8 @@ and planning recovery for upstream OpenWrt routers.
 ## Scope
 
 - Firmware commands take explicit inputs. See the [firmware support limits](docs/firmware-review.md#cli-support) before choosing a target.
+- Ansible checks use a synthetic inventory and temporary keys. There is no
+  router apply task.
 - Dual boot, A/B partitions, EEPROM or boot-order changes, and self-hosted
   Attended Sysupgrade are out of scope.
 - For backup audit and migration, the only supported input format is the native
@@ -14,16 +16,17 @@ and planning recovery for upstream OpenWrt routers.
 
 ## Install
 
-Review `mise.toml` and `go.mod`, then run these commands from the repository
-root to install the pinned Go and Task versions and cache the Go modules:
+Review `mise.toml`, `go.mod`, and the [Ansible controller pins](ansible/README.md).
+From the repository root, install the pinned tools, cache the Go modules, and
+set up the Ansible controller:
 
 ```sh
 mise install
 mise exec -- go mod download
+mise exec -- task ansible:setup
 ```
 
-Both commands may need network access. Complete this setup before running
-the offline checks; those checks refuse to download missing modules.
+Setup may download dependencies. The offline checks do not install them.
 
 ## Quickstart
 
@@ -33,9 +36,10 @@ After setup, run the checks without downloading tools or modules:
 MISE_OFFLINE=1 mise exec -- task verify
 ```
 
-This checks Go formatting, runs `go vet` and the unit tests, builds the
-static binary, validates the public example, and audits a synthetic backup.
-These checks don't qualify a deployment or a real backup.
+This checks the [offline Ansible controller](ansible/README.md), checks Go
+formatting, runs `go vet` and the Go unit tests, builds the static binary,
+validates the public firmware example, and audits a synthetic backup. These
+checks don't qualify a deployment or a real backup.
 
 To check a manifest, set `MANIFEST_FILE` to its path and run:
 

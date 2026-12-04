@@ -10,6 +10,9 @@ vars:
     sh: git describe --tags --always --dirty
 
 includes:
+  ansible:
+    taskfile: .taskfiles/ansible.yml
+    dir: ansible
   go: .taskfiles/go.yml
   build: .taskfiles/build.yml
   cli:
@@ -23,9 +26,9 @@ tasks:
 
   verify:
     desc: >-
-      Check formatting, run Go tests, build the binary, and validate the
-      manifest and fixture
+      Check the Ansible controller, run Go checks, and validate public fixtures
     cmds:
+      - task: ansible:verify
       - task: go:fmt-check
       - task: go:vet
       - task: go:test

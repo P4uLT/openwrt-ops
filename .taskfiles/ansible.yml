@@ -1,0 +1,95 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+
+---
+version: '3'
+
+tasks:
+  deps:
+    desc: Sync the locked Ansible virtualenv (may download)
+    cmd: uv sync
+
+  galaxy:
+    desc: Install the pinned Galaxy collections (may download)
+    cmd: >-
+      uv run ansible-galaxy collection install
+      -r requirements.yml -p collections/vendors
+
+  setup:
+    desc: Install the locked Ansible virtualenv and pinned Galaxy collections
+    cmds:
+      - task: deps
+      - task: galaxy
+
+  syntax:
+    desc: Syntax-check the project playbooks
+    deps: [check-installed]
+    env: &offline
+      ANSIBLE_HOME: '{{.ROOT_DIR}}/ansible/.venv/.ansible'
+      UV_OFFLINE: 'true'
+      UV_FROZEN: 'true'
+      UV_NO_SYNC: 'true'
+      UV_PYTHON_DOWNLOADS: never
+    cmds:
+      - >-
+        ANSIBLE_CONFIG="$PWD/ansible.cfg" uv run ansible-playbook --syntax-check
+        -i ../examples/ansible/inventory.yml playbooks/verify.yml
+      - >-
+        ANSIBLE_CONFIG="$PWD/ansible.cfg" uv run ansible-playbook --syntax-check
+        -i ../examples/ansible/inventory.yml
+        playbooks/oper/sops_canary_check.yml
+
+  lint:
+    desc: Lint the project playbooks
+    deps: [check-installed]
+    env: *offline
+    # ansible-lint's syntax check reads its inventory from the environment.
+    cmd: >-
+      ANSIBLE_CONFIG="$PWD/ansible.cfg"
+      ANSIBLE_INVENTORY="$PWD/../examples/ansible/inventory.yml"
+      uv run ansible-lint playbooks/
+
+  canary:
+    desc: Prove independent age decryption and no-key refusal through Ansible
+    deps: [check-installed]
+    env: *offline
+    cmd: uv run python -I -B -m unittest discover -s tests -p test_canary.py -v
+
+  run:
+    desc: Run the verification playbook against the fixed synthetic inventory
+    deps: [check-installed]
+    env: *offline
+    cmd: >-
+      ANSIBLE_CONFIG="$PWD/ansible.cfg" uv run ansible-playbook
+      -i ../examples/ansible/inventory.yml playbooks/verify.yml
+
+  verify:
+    desc: Verify the installed Ansible controller offline
+    deps: [check-installed]
+    env: *offline
+    cmds:
+      - task: syntax
+      - task: lint
+      - task: canary
+      - task: run
+      - >-
+        uv run python -I -B -m unittest discover -s tests
+        -p test_controller.py -v
+
+  check-installed:
+    internal: true
+    run: once
+    preconditions:
+      - sh: test -x .venv/bin/python && test -f .venv/pyvenv.cfg
+        msg: >-
+          Ansible virtualenv missing. Run mise exec -- task ansible:setup first.
+      - sh: test -x .venv/bin/ansible-playbook && test -x .venv/bin/ansible-lint
+        msg: >-
+          Ansible virtualenv incomplete.
+          Run mise exec -- task ansible:deps first.
+      - sh: |
+          vendor=collections/vendors/ansible_collections/community
+          test -f "$vendor/openwrt/MANIFEST.json" &&
+          test -f "$vendor/sops/MANIFEST.json"
+        msg: >-
+          Galaxy collections missing.
+          Run mise exec -- task ansible:galaxy first.

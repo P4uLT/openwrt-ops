@@ -11,8 +11,9 @@
 *.key
 *.pem
 *.tar.gz
-# Exception: the synthetic audit fixture committed for the offline gate.
+# Exceptions: synthetic backup fixtures for the audit and migration walkthrough.
 !internal/backupaudit/testdata/synthetic-backup.tar.gz
+!examples/ansible/synthetic-backup.tar.gz
 
 # Local planning and agent files
 /docs/superpowers/

@@ -37,7 +37,7 @@ func newRootCmdWithASU(load func(string) (map[string]json.RawMessage, error), au
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return usageError{errors.New("a subcommand is required: validate, audit, asu, or image")}
+			return usageError{errors.New("a subcommand is required: validate, audit, asu, image, or migration")}
 		},
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
@@ -49,7 +49,7 @@ func newRootCmdWithASU(load func(string) (map[string]json.RawMessage, error), au
 	root.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
 		return usageError{err}
 	})
-	root.AddCommand(newValidateCmd(load), newAuditCmd(audit), newASUCmd(load, net), newImageCmd())
+	root.AddCommand(newValidateCmd(load), newAuditCmd(audit), newASUCmd(load, net), newImageCmd(), newMigrationCmd())
 	return root
 }
 

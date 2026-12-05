@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "local_dns_suffix": "fixture.test",
+  "records": []
+}

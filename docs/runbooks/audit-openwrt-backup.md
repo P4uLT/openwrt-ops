@@ -68,7 +68,6 @@ Audit failures return a nonzero exit status without exposing member contents.
 
 ## Next steps
 
-- [Review project status](../../README.md#status) to see what the audit does
-  not prove.
-- [Review the migration boundary](../firmware-review.md#separate-configuration-migration)
-  before selecting settings for reuse. The audit does not implement migration.
+- [Check the project scope](../../README.md#scope) before reusing a backup.
+- After reviewing the audit, [import and plan selected DHCP/DNS records](migrate-openwrt-records.md).
+  The audit itself does not select or import records.

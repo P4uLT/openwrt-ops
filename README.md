@@ -81,6 +81,22 @@ and anomalies. It never prints member contents. See the
 [runbook](docs/runbooks/audit-openwrt-backup.md) for handling a real backup;
 `task backup:audit` checks only the committed synthetic fixture.
 
+## Planning DHCP/DNS migration offline
+
+Generate a selection template from a reviewed native backup, then import the
+static DHCPv4 and local DNS records you choose. The template contains no
+option values, such as `ip`, `mac`, or `name`. Write it to a protected path in
+a directory you control. You can also author desired records directly.
+
+- **Desired:** the records you want on the router.
+- **Baseline:** the records the router has today, each marked `owned` true or false.
+
+The plan prints a preview of owned changes. Use `--output` (`-o`) to name a
+new file: required for template and import, optional for plan. Follow the
+[migration runbook](docs/runbooks/migrate-openwrt-records.md) for supported
+inputs and a synthetic walkthrough. These commands do not apply changes or
+contact a router.
+
 ## Requesting and fetching an ASU image
 
 Choose a manifest within the [current firmware support limits](docs/firmware-review.md#cli-support).

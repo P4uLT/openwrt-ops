@@ -7,7 +7,8 @@ and planning recovery for upstream OpenWrt routers.
 
 - Firmware commands take explicit inputs. See the [firmware support limits](docs/firmware-review.md#cli-support) before choosing a target.
 - Ansible checks use a synthetic inventory and temporary keys. There is no
-  router apply task.
+  router apply task. The [opt-in lab](examples/ansible/lab/README.md) runs only
+  against a disposable rootless OpenWrt guest.
 - Dual boot, A/B partitions, EEPROM or boot-order changes, and self-hosted
   Attended Sysupgrade are out of scope.
 - For backup audit and migration, the only supported input format is the native

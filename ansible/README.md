@@ -1,60 +1,104 @@
-# Verify the Ansible controller
+# Ansible task reference
 
-From the repository root, install the pinned tools, then provision the
-controller. These setup commands may download dependencies:
+The controller checks verify the local Ansible setup with synthetic inputs.
+Use the separate [Molecule lab](../examples/ansible/lab/README.md) to
+check native UCI and DNS in a disposable guest. Neither path applies to a
+router or needs real inventory, keys, or backups. Keep deployment inputs and
+evidence under ignored `private/ansible/`. Keep real age keys in
+operator-controlled storage.
+
+## Run the offline controller checks
+
+From the repository root, install the pinned tools and controller dependencies.
+These setup commands may download dependencies:
 
 ```sh
 mise install
 mise exec -- task ansible:setup
 ```
 
-Setup runs `ansible:deps` (`uv sync` in `ansible/`) and
-`ansible:galaxy` (install the collections in [requirements.yml](requirements.yml)).
-The installed environment and vendors live in ignored `ansible/.venv/` and
-`ansible/collections/vendors/`. The Python dependencies are pinned and
-hash-locked in [uv.lock](uv.lock); the command-line tools are pinned in
-[mise.toml](../mise.toml).
-
-After setup, verify without downloading dependencies:
+After setup, verify the controller without downloading dependencies:
 
 ```sh
 MISE_OFFLINE=1 mise exec -- task ansible:verify
 ```
 
-The root `task verify` includes the same Ansible gate alongside the Go checks.
-Use `task --list` to discover the tasks or run an individual check:
+Root `task verify` runs the same controller checks alongside the Go checks
+and public fixtures. It needs cached Go modules from [local setup](../README.md#install).
+It does not run or install the lab, and does not require Podman or a lab image.
+The controller checks do not qualify an image or router.
 
-| Task | Check |
+## Setup tasks
+
+From the repository root, run `mise exec -- task --list` to list public tasks.
+The [Ansible Taskfile](../.taskfiles/ansible.yml) runs its recipes in `ansible/`.
+
+| Task | Recipe | Installs |
+| --- | --- | --- |
+| `ansible:deps` | `uv sync` | The locked controller virtual environment. |
+| `ansible:galaxy` | `uv run ansible-galaxy collection install -r requirements.yml -p collections/vendors` | The pinned controller collections. |
+| `ansible:setup` | `ansible:deps`, then `ansible:galaxy` | The controller and its collections. |
+| `ansible:lab-deps` | `uv sync --group lab` | The controller with the optional, locked Molecule group. |
+| `ansible:lab-galaxy` | `uv run ansible-galaxy collection install -r ../examples/ansible/lab/requirements.yml -p collections/vendors` | The lab's pinned Podman connection collection. |
+
+## Check tasks
+
+Run these tasks as `MISE_OFFLINE=1 mise exec -- task TASK_NAME` from the
+repository root. Replace `TASK_NAME` with a name in the table. The recipes
+below show what Task runs in `ansible/`. Use Task instead of invoking a
+recipe alone to retain its environment and preconditions.
+
+| Task | Recipe | What it checks |
+| --- | --- | --- |
+| `ansible:syntax` | `uv run ansible-playbook --syntax-check -i ../examples/ansible/inventory.yml playbooks/verify.yml` and `uv run ansible-playbook --syntax-check -i ../examples/ansible/inventory.yml playbooks/oper/sops_canary_check.yml` | Both playbooks parse against the synthetic inventory. No play runs. |
+| `ansible:lint` | `uv run ansible-lint playbooks/` | Both controller playbooks pass the repository's lint rules with the synthetic inventory. |
+| `ansible:canary` | `uv run python -I -B -m unittest discover -s tests -p test_canary.py -v` | Each of two temporary age keys decrypts a SOPS fixture through Ansible. Without a key, decryption fails. |
+| `ansible:run` | `uv run ansible-playbook -i ../examples/ansible/inventory.yml playbooks/verify.yml` | Ansible runs on the one local fixture. Expect `ok=3 changed=0 failed=0`. |
+| `ansible:verify` | `syntax`, `lint`, `canary`, and `run`, then `uv run python -I -B -m unittest discover -s tests -p test_controller.py -v` | The controller checks pass. The unit tests also verify inventory, collection versions, and module discovery. |
+| `ansible:lab-lint` | `uv run ansible-lint molecule/openwrt ../examples/ansible/lab/roles` | The scenario and fixture role pass lint. This task does not start a guest. |
+| `ansible:lab` | `build:bin` and `ansible:lab-lint` as prerequisites, then `uv run --group lab molecule test --scenario-name openwrt` | The opt-in [lab gate](../examples/ansible/lab/README.md#run-the-offline-lab) checks guest isolation, convergence, recovery, and cleanup. |
+
+Checks use `UV_OFFLINE=true`, `UV_FROZEN=true`, `UV_NO_SYNC=true`, and
+`UV_PYTHON_DOWNLOADS=never`. The play and lint recipes use the repository's
+`ansible.cfg`. Lint takes the synthetic inventory from `ANSIBLE_INVENTORY`.
+The lab lint task also sets `ANSIBLE_ROLES_PATH` to the fixture role directory.
+The live lab uses only its own generated inventory.
+
+Checks never install tools or collections. If an Ansible install prerequisite
+is missing, Task stops and names the setup task to run. The controller checks require
+`ansible:setup`. Both lab checks also require `ansible:lab-deps` and
+`ansible:lab-galaxy`. Before running `ansible:lab`, follow the lab's
+[Podman prerequisites and image setup](../examples/ansible/lab/README.md#prepare-a-rootless-linux-controller).
+
+## Controller files
+
+| File | Consumer and purpose |
 | --- | --- |
-| `ansible:syntax` | Syntax-check both project playbooks. |
-| `ansible:lint` | Check project playbooks with the pinned ansible-lint and repo configuration. |
-| `ansible:canary` | Load encrypted group variables with Ansible, once with each temporary age key and once without a key. The no-key run must fail at decryption. |
-| `ansible:run` | Run the verification play locally and check the synthetic inventory. |
-| `ansible:verify` | Run all four checks and check inventory and vendor discovery. |
+| [`pyproject.toml`](pyproject.toml), [`uv.lock`](uv.lock), [`.python-version`](.python-version), and [`mise.toml`](../mise.toml) | `mise` and `uv` select the pinned tools and Python version. `uv sync` installs dependencies from the hashed lock. |
+| [`requirements.yml`](requirements.yml) | `ansible:galaxy` installs `community.openwrt` 1.12.0 and `community.sops` 2.5.1. |
+| [`ansible.cfg`](ansible.cfg) and [`config/ansible.cfg`](config/ansible.cfg) | Ansible uses the repository config and its relative vendor paths. Commands select inventories explicitly. |
+| [`.ansible-lint`](.ansible-lint) and [`.yamllint`](.yamllint) | `ansible:lint` and `ansible:lab-lint` use the repository lint configuration. |
+| [`playbooks/verify.yml`](playbooks/verify.yml) | `ansible:syntax` checks the playbook and `ansible:run` executes it using the [synthetic local inventory](../examples/ansible/inventory.yml). |
+| [`playbooks/oper/sops_canary_check.yml`](playbooks/oper/sops_canary_check.yml) and [`tests/test_canary.py`](tests/test_canary.py) | `ansible:syntax` checks the playbook. `ansible:canary` runs the test, which executes the playbook on a temporary copy of the inventory. |
+| [`tests/test_controller.py`](tests/test_controller.py) | `ansible:verify` runs the test against the synthetic inventory and installed vendor tree. |
 
-The checks use only the [public synthetic inventory](../examples/ansible/).
-The canary works on a temporary copy with freshly generated keys. No real
-inventory, key, or backup is required. There is no apply task, and the
-checks do not qualify a router or image. Keep deployment data and evidence
-under ignored `private/ansible/`, and keep actual age keys in
-operator-controlled storage.
+Setup stores the virtual environment in `ansible/.venv/` and the installed
+collections in `ansible/collections/vendors/`. Git ignores both directories.
 
 ## Dependency choices
 
 - [ansible-lint 26.11.1](https://pypi.org/project/ansible-lint/26.11.1/)
-  checks both playbooks. This release supports the existing Python 3.14
-  and ansible-core 2.21 controller.
+  supports the pinned Python 3.14 and ansible-core 2.21 controller.
 - [community.openwrt 1.12.0](https://galaxy.ansible.com/ui/repo/published/community/openwrt/)
-  is a candidate for native UCI operations. Its released manifest declares
-  no Galaxy dependencies and a GPL-3.0-or-later license. Its
+  declares no Galaxy dependencies and uses GPL-3.0-or-later. Its
   [maintenance policy](https://github.com/ansible-collections/community.openwrt/blob/1.12.0/MAINTENANCE.md)
   ties major releases to OpenWrt release cycles. Its UCI module requires
-  ansible-core 2.19 or later on the controller and OpenWrt's ucode runtime
-  with `fs`, `uci`, and `ubus` on the target. The gate checks plugin
-  discovery only; it never runs the module.
+  ansible-core 2.19 or later and target-side ucode with `fs`, `uci`, and
+  `ubus`. The controller gate checks discovery. The lab runs the module.
 - [community.sops 2.5.1](https://galaxy.ansible.com/ui/repo/published/community/sops/)
-  supplies the vars plugin used by the canary. Its released manifest
-  declares no Galaxy dependencies and GPL-3.0-or-later and BSD-2-Clause
-  licenses. The plugin works with ansible-core 2.15 or later and the pinned
-  SOPS binary on the controller. This release fixes whitespace handling
-  in decrypted YAML block scalars. It does not run on the target.
+  supplies the controller-side vars plugin for the canary. The manifest
+  declares no Galaxy dependencies and lists GPL-3.0-or-later and BSD-2-Clause.
+  The plugin requires ansible-core 2.15 or later and SOPS on the controller.
+  This release fixes whitespace handling in decrypted YAML block scalars.
+- Molecule 26.11.1 and `containers.podman` 1.21.2 are lab-only dependencies.
+  See the [scenario file reference](../examples/ansible/lab/README.md#scenario-files).

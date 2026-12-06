@@ -1,0 +1,37 @@
+---
+- name: Write only the synthetic conflicting request
+  ansible.builtin.copy:
+    dest: "{{ lab_scratch }}/conflict-{{ lab_conflict.id }}.json"
+    content: "{{ {'version': 1, 'local_dns_suffix': 'fixture.test', 'records': [lab_conflict]} | to_json }}"
+    mode: '0600'
+  delegate_to: localhost
+
+- name: Require planner failure on conflicting identity or ownership
+  ansible.builtin.command:
+    argv:
+      - "{{ playbook_dir }}/../../../build/openwrt-ops"
+      - migration
+      - plan
+      - --desired
+      - "{{ lab_scratch }}/conflict-{{ lab_conflict.id }}.json"
+      - --baseline
+      - "{{ lab_baseline_path }}"
+      - --output
+      - "{{ lab_scratch }}/refused-{{ lab_conflict.id }}.json"
+  register: lab_conflict_result
+  changed_when: false
+  failed_when: >-
+    lab_conflict_result.rc != 1
+    or lab_conflict_result.stderr != 'error: migration plan rejected'
+    or lab_conflict_result.stdout != ''
+  delegate_to: localhost
+
+- name: Verify the rejected plan published nothing
+  ansible.builtin.stat:
+    path: "{{ lab_scratch }}/refused-{{ lab_conflict.id }}.json"
+  delegate_to: localhost
+  register: lab_rejected_file
+
+- name: Require no plan artifact on rejection
+  ansible.builtin.assert:
+    that: not lab_rejected_file.stat.exists

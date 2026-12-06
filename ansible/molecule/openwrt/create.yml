@@ -1,0 +1,163 @@
+---
+- name: Create the disposable OpenWrt fixture
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files: [vars/main.yml]
+  tasks:
+    - name: Require safe Podman, user and paths
+      ansible.builtin.include_tasks: tasks/preflight.yml
+
+    - name: Require the reviewed Podman connection pin
+      ansible.builtin.assert:
+        that:
+          - lab_podman_manifest.version == '1.21.2'
+          - lab_podman_manifest.namespace == 'containers'
+          - lab_podman_manifest.name == 'podman'
+          - not lab_podman_manifest.dependencies
+      vars:
+        lab_podman_manifest_path: >-
+          {{ playbook_dir }}/../../collections/vendors/ansible_collections/containers/podman/MANIFEST.json
+        lab_podman_manifest: >-
+          {{ (lookup('ansible.builtin.file', lab_podman_manifest_path) | from_json).collection_info }}
+
+    - name: Inspect only the cached pinned release digest
+      ansible.builtin.command:
+        argv: "{{ lab_podman + ['image', 'inspect', lab_image.ref] }}"
+      register: lab_local_image
+      changed_when: false
+      no_log: true
+
+    - name: Decode the cached release and allocate an invocation label
+      ansible.builtin.set_fact:
+        lab_cached: "{{ (lab_local_image.stdout | from_json) | first }}"
+        lab_token: "{{ lookup('ansible.builtin.password', '/dev/null', length=32, chars=['0123456789abcdef']) }}"
+      no_log: true
+
+    - name: Require the pinned platform, digest and full image ID
+      ansible.builtin.assert:
+        that:
+          - lab_cached.Architecture == 'amd64'
+          - lab_cached.Os == 'linux'
+          - lab_cached.Digest == lab_image.ref.split('@')[1]
+          - lab_image.ref in lab_cached.RepoDigests
+          - lab_cached.Id | regex_replace('^sha256:', '') is match(lab_full_id)
+
+    - name: Create a private empty hooks directory
+      ansible.builtin.file:
+        path: "{{ lab_hooks }}"
+        state: directory
+        mode: '0700'
+
+    - name: Require an empty OCI hooks directory before invoking create
+      ansible.builtin.find:
+        paths: ["{{ lab_hooks }}"]
+        hidden: true
+        file_type: any
+      register: lab_hook_files
+      failed_when: lab_hook_files.matched != 0
+
+    - name: Assert this invocation is not reusing an existing CID or receipt
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        follow: false
+        get_checksum: false
+      loop: ["{{ lab_cidfile }}", "{{ lab_receipt }}"]
+      register: lab_initial
+      failed_when: lab_initial.stat.exists
+
+    - name: Record the invocation label and cached image before create
+      ansible.builtin.copy:
+        dest: "{{ lab_receipt }}"
+        content: "{{ {'token': lab_token, 'image_id': lab_cached.Id | regex_replace('^sha256:', '')} | to_json }}"
+        mode: '0600'
+        force: false
+      no_log: true
+
+    - name: Create, validate and start only this invocation's guest
+      block:
+        - name: Create the cached image with network none and NET_RAW only
+          ansible.builtin.command:
+            argv: >-
+              {{ lab_podman + ['create', '--network=none', '--ipc=private', '--pull=never',
+              '--systemd=false', '--image-volume=ignore', '--http-proxy=false', '--cap-add=NET_RAW',
+              '--entrypoint=/sbin/init', '--label=' + lab_label_key + '=' + lab_token,
+              '--cidfile=' + lab_cidfile, lab_image.ref] }}
+          register: lab_created
+          timeout: 45
+          changed_when: true
+          no_log: true
+
+        - name: Load the invocation ownership evidence
+          ansible.builtin.include_tasks: tasks/receipt.yml
+
+        - name: Require an owned full container ID before target registration
+          ansible.builtin.assert:
+            that: lab_owned_id == lab_created.stdout | trim
+
+        - name: Verify ownership before OCI initialization
+          ansible.builtin.include_tasks: tasks/ownership.yml
+
+        - name: Initialize the OCI container without starting the guest workload
+          ansible.builtin.command:
+            argv: "{{ lab_podman + ['init', lab_owned_id] }}"
+          changed_when: true
+          timeout: 45
+
+        - name: Reinspect the initialized guest and verify its ownership
+          ansible.builtin.include_tasks: tasks/ownership.yml
+
+        - name: Verify the complete initialized OCI boundary
+          ansible.builtin.include_tasks: tasks/oci.yml
+
+        - name: Start the exact verified container
+          ansible.builtin.command:
+            argv: "{{ lab_podman + ['start', lab_owned_id] }}"
+          changed_when: true
+          timeout: 45
+
+        - name: Wait for init to hand off PID 1 to procd
+          ansible.builtin.command:
+            argv: "{{ lab_podman + ['exec', lab_owned_id, 'readlink', '/proc/1/exe'] }}"
+          register: lab_pid1
+          until: lab_pid1.rc == 0 and lab_pid1.stdout == '/sbin/procd'
+          retries: 12
+          delay: 1
+          changed_when: false
+          timeout: 20
+
+        - name: Read native identity, interfaces, UID map and release
+          ansible.builtin.command:
+            argv: "{{ lab_podman + ['exec', lab_owned_id] + item }}"
+          loop:
+            - [readlink, /proc/1/exe]
+            - [ls, -1, /sys/class/net]
+            - [cat, /proc/1/uid_map]
+            - [cat, /etc/openwrt_release]
+          register: lab_boot
+          changed_when: false
+          timeout: 30
+
+        - name: Confirm procd, loopback only, nonroot mapping and release
+          ansible.builtin.assert:
+            that:
+              - lab_boot.results[0].stdout == '/sbin/procd'
+              - lab_boot.results[1].stdout == 'lo'
+              - lab_boot.results[2].stdout is search('(?m)^\s*0\s+' + (lab_uid | string) + '\s+')
+              - ("DISTRIB_RELEASE='" + lab_image.release + "'") in lab_boot.results[3].stdout_lines
+
+        - name: Confirm native Python-free guest tools
+          ansible.builtin.command:
+            argv: "{{ lab_podman + ['exec', lab_owned_id] + item }}"
+          loop:
+            - [ucode, -e, 'require("fs"); require("uci"); require("ubus");']
+            - [which, uci, nslookup, dnsmasq, ubus]
+          changed_when: false
+          timeout: 30
+      rescue:
+        - name: Clean up a failed owned invocation by its private CID only
+          ansible.builtin.include_tasks: tasks/remove.yml
+
+        - name: Keep the failed creation result
+          ansible.builtin.fail:
+            msg: "Strict OpenWrt guest qualification failed at {{ ansible_failed_task.name }}."

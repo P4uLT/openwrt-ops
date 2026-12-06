@@ -1,0 +1,22 @@
+---
+- name: Inspect the exact full ID
+  ansible.builtin.command:
+    argv: "{{ lab_podman + ['container', 'inspect', lab_owned_id] }}"
+  register: lab_inspect
+  changed_when: false
+  no_log: true
+  delegate_to: localhost
+  timeout: 30
+
+- name: Decode owned guest details
+  ansible.builtin.set_fact:
+    lab_guest: "{{ (lab_inspect.stdout | from_json) | first }}"
+  no_log: true
+
+- name: Refuse a lookalike or mismatched guest
+  ansible.builtin.assert:
+    that:
+      - lab_guest.Id == lab_owned_id
+      - lab_guest.Image == lab_owner.image_id
+      - lab_guest.Config.Labels[lab_label_key] == lab_owner.token
+    fail_msg: Refusing guest without exact ID, image and invocation label.

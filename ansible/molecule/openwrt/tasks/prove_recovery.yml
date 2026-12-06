@@ -1,0 +1,43 @@
+---
+- name: Reseed only the UCI package for the negative and restore proofs
+  ansible.builtin.include_tasks: seed.yml
+
+- name: Read the original bytes, metadata and staging
+  ansible.builtin.include_tasks: read_native.yml
+
+- name: Retain the native preimage proof before any mutation
+  ansible.builtin.set_fact:
+    lab_preimage: "{{ lab_raw }}"
+    lab_original_metadata: "{{ lab_metadata }}"
+    lab_original_show: "{{ lab_show_lines }}"
+    lab_baseline_kind: seed
+
+- name: Replan the reset fixture for the negative and restore proofs
+  ansible.builtin.include_tasks: plan.yml
+  vars:
+    lab_plan_phase: recovery
+
+- name: Prove each pre-apply rejection independently
+  ansible.builtin.include_tasks: prove_guard.yml
+  loop: [wrong_id, pending, drift, tampered]
+  loop_control:
+    loop_var: lab_negative
+
+- name: Prove the planner refuses a colliding name and even an equal unowned row
+  ansible.builtin.include_tasks: prove_conflict.yml
+  loop:
+    - {id: collision, type: domain, name: retained.fixture.test, ipv4: 192.0.2.21}
+    - {id: retained, type: domain, name: retained.fixture.test, ipv4: 192.0.2.30}
+  loop_control:
+    loop_var: lab_conflict
+
+- name: Prove verified restoration and unverified recovery are distinct failures
+  ansible.builtin.include_tasks: prove_failed_apply.yml
+  loop:
+    - {omit_preimage: false, outcome: 'Lab apply failed; preimage restored and verified.'}
+    - {omit_preimage: true, outcome: 'Lab apply failed; recovery unverified.'}
+  loop_control:
+    loop_var: lab_case
+
+- name: Prove actual post-commit transport loss reports unverified recovery
+  ansible.builtin.include_tasks: prove_unreachable.yml

@@ -1,0 +1,41 @@
+---
+- name: Inject a post-commit failure on the verified fixture delta
+  block:
+    - name: Run the guarded fixture apply with a deliberate postcheck failure
+      ansible.builtin.include_tasks: apply.yml
+      vars:
+        lab_inject_postcheck: true
+        lab_inject_missing_preimage: "{{ lab_case.omit_preimage }}"
+
+    - name: Fail verification if the apply unexpectedly returned success
+      ansible.builtin.fail:
+        msg: The injected post-commit failure unexpectedly returned success.
+  rescue:
+    - name: Assert the exact fail-closed recovery classification
+      ansible.builtin.assert:
+        that:
+          - ansible_failed_result.msg == lab_case.outcome
+          - lab_failed_apply_task == 'Deliberately fail the postcheck only after verified commit and reload'
+        success_msg: "{{ lab_case.outcome }}"
+
+- name: Perform independent native checks after verified recovery
+  when: not lab_case.omit_preimage
+  block:
+    - name: Reread native bytes, metadata and staging
+      ansible.builtin.include_tasks: read_native.yml
+
+    - name: Require the restored native preimage and no staging
+      ansible.builtin.assert:
+        that:
+          - lab_raw == lab_preimage
+          - lab_metadata == lab_original_metadata
+          - lab_show_lines == lab_original_show
+          - lab_pending == ''
+
+    - name: Verify original DNS answers after restoration
+      ansible.builtin.include_tasks: dns.yml
+      vars:
+        lab_answers:
+          client-a: 192.0.2.10
+          obsolete: 192.0.2.19
+          retained: 192.0.2.30

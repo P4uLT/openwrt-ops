@@ -1,0 +1,33 @@
+---
+- name: Rebuild the local fixture context
+  ansible.builtin.include_tasks: preflight.yml
+
+- name: Load the invocation ownership evidence
+  ansible.builtin.include_tasks: receipt.yml
+
+- name: Verify the guest has the recorded identity
+  ansible.builtin.include_tasks: ownership.yml
+
+- name: Refuse a guest that is not running on the restricted network
+  ansible.builtin.assert:
+    that:
+      - lab_guest.State.Running
+      - lab_guest.HostConfig.NetworkMode == 'none'
+      - not lab_guest.HostConfig.Privileged
+      - lab_guest.HostConfig.CapAdd == ['CAP_NET_RAW']
+      - not lab_guest.HostConfig.PortBindings
+      - not lab_guest.Mounts
+
+- name: Register only the invocation-owned fixture host
+  ansible.builtin.add_host:
+    name: lab_fixture
+    ansible_host: "{{ lab_owned_id }}"
+    ansible_connection: containers.podman.podman
+    ansible_podman_executable: "{{ lab_podman | first }}"
+    ansible_podman_extra_args: "{{ lab_podman[1:] | map('quote') | join(' ') }}"
+    ansible_podman_mount_detection: false
+    ansible_podman_privilege_escalation: none
+    ansible_podman_timeout: 30
+    ansible_become: false
+    lab_owner: "{{ lab_owner }}"
+  changed_when: false

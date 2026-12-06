@@ -1,0 +1,7 @@
+---
+- name: Reload native dnsmasq
+  community.openwrt.service:
+    name: dnsmasq
+    state: reloaded
+  register: openwrt_records_reload
+  ignore_unreachable: true

@@ -1,21 +1,20 @@
 # Synthetic Ansible and migration inputs
 
-[Inventory](inventory.yml) defines one fictitious host, `fixture`, with a
-local connection. It has no endpoint or credentials. The
-[offline controller check](../../ansible/README.md) selects this file by
-path. The canary adds encrypted variables only to a temporary copy. This
-example is not a deployment inventory.
+Use these files for local controller checks and offline migration examples.
+They contain no real inventory, keys, or backups. Keep deployment inputs
+outside this directory, under ignored `private/ansible/`.
 
-Use the [synthetic backup](synthetic-backup.tar.gz) to [generate a template,
-assign an ID, import a reservation, and preview the plan](../../docs/runbooks/migrate-openwrt-records.md#try-the-workflow-with-the-synthetic-backup).
-The archive contains only a synthetic DHCP configuration with a reservation
-and two local DNS records.
+| File | Consumer and purpose |
+| --- | --- |
+| [`README.md`](README.md) | This file index. No task reads it. |
+| [`inventory.yml`](inventory.yml) | The [controller checks](../../ansible/README.md#check-tasks) and lab lint use the single local host `fixture`. It has no endpoint or credentials. The canary adds encrypted variables only to a temporary copy. |
+| [`desired.json`](desired.json) | `migration plan --desired` reads one static DHCPv4 reservation with local DNS publication. |
+| [`baseline.json`](baseline.json) | `migration plan --baseline` reads an empty baseline with the same DNS suffix, `fixture.test`. |
+| [`synthetic-backup.tar.gz`](synthetic-backup.tar.gz) | The [migration walkthrough](../../docs/runbooks/migrate-openwrt-records.md#try-the-workflow-with-the-synthetic-backup) uses this DHCP-only archive with `backup audit`, `migration template --backup`, and `migration import --backup`. |
 
-[Desired records](desired.json) and the [empty baseline](baseline.json)
-show one new static DHCPv4 reservation with local DNS publication. These
-files are inputs to the CLI, not to the Ansible inventory. Run the synthetic
-plan in the [migration runbook](../../docs/runbooks/migrate-openwrt-records.md#plan-against-a-reviewed-baseline).
-Add `--output NEW_FILE` (or `-o NEW_FILE`) to save the typed delta.
+For a plan without importing, use the [authored fixture command](../../docs/runbooks/migrate-openwrt-records.md#try-the-workflow-with-the-synthetic-backup).
+Neither JSON file is Ansible inventory. The archive is not the separate
+fixture used by root `task backup:audit`.
 
-Keep real inventories and configuration outside this example, under
-ignored `private/ansible/`.
+The [Molecule lab](lab/README.md) uses its own synthetic inputs and a
+generated Podman inventory. It accepts no deployment inventory or backup.

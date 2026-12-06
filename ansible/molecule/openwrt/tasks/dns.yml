@@ -1,0 +1,31 @@
+---
+- name: Wait for dnsmasq's native running state
+  ansible.builtin.command:
+    argv: "{{ lab_podman + ['exec', lab_owned_id, lab_ini, 'running'] }}"
+  register: lab_running
+  until: lab_running.rc == 0
+  retries: 12
+  delay: 1
+  changed_when: false
+  timeout: 20
+  delegate_to: localhost
+
+- name: Read DNS answers over the guest loopback
+  ansible.builtin.command:
+    argv: >-
+      {{ lab_podman + ['exec', lab_owned_id, 'nslookup',
+      item.key + '.fixture.test', '127.0.0.1'] }}
+  register: lab_nslookup
+  changed_when: false
+  failed_when: >-
+    (item.value is not none and
+    (lab_nslookup.rc != 0
+    or lab_nslookup.stdout_lines
+    | select('search', '^Address[^:]*:\s+' + (item.value | regex_escape) + '$') | length != 1))
+    or (item.value is none and
+    (lab_nslookup.rc == 0 or 'NXDOMAIN' not in (lab_nslookup.stdout + lab_nslookup.stderr)))
+  loop: "{{ lab_answers | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}.fixture.test"
+  timeout: 20
+  delegate_to: localhost

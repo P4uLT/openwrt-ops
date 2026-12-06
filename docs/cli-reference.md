@@ -31,6 +31,24 @@ write only to the required `--output` file and are silent on success.
 [review the ASU boundaries](asu-build-service.md#cli-support) before using
 these commands. All other leaves work offline.
 
+## Migration artifacts
+
+Use [the selection, import, and plan workflow](runbooks/migrate-openwrt-records.md)
+to create artifacts offline. The `migration plan` stdout report contains
+counts only. With `--output FILE`, the file also contains the version
+(`version: 1`) and a `changes` array. Each change has an `op` and an `id`.
+
+| Operation | Record values |
+| --- | --- |
+| `create` | `after` |
+| `update` | `before` and `after` |
+| `delete` | `before` |
+
+The file can contain private record values. Keep artifacts from real inputs
+under ignored `private/ansible/`. No migration command applies an artifact.
+The [disposable lab](../examples/ansible/lab/README.md) generates its own
+plan from synthetic inputs. It does not accept a saved operator plan.
+
 ## Exit codes and diagnostics
 
 | Code | Meaning |

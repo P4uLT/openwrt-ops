@@ -20,6 +20,16 @@ tasks:
       - task: deps
       - task: galaxy
 
+  lab-deps:
+    desc: Sync the locked Molecule lab group (may download)
+    cmd: uv sync --group lab
+
+  lab-galaxy:
+    desc: Install the pinned Podman connection collection (may download)
+    cmd: >-
+      uv run ansible-galaxy collection install
+      -r ../examples/ansible/lab/requirements.yml -p collections/vendors
+
   syntax:
     desc: Syntax-check the project playbooks
     deps: [check-installed]
@@ -74,6 +84,39 @@ tasks:
       - >-
         uv run python -I -B -m unittest discover -s tests
         -p test_controller.py -v
+
+  lab-lint:
+    desc: Lint the native Molecule playbooks and fixture role
+    deps: [check-lab-installed]
+    env: *offline
+    cmd: >-
+      ANSIBLE_CONFIG="$PWD/ansible.cfg"
+      ANSIBLE_ROLES_PATH="$PWD/../examples/ansible/lab/roles"
+      ANSIBLE_INVENTORY="$PWD/../examples/ansible/inventory.yml"
+      uv run ansible-lint molecule/openwrt ../examples/ansible/lab/roles
+
+  lab:
+    desc: Verify the isolated OpenWrt Molecule scenario
+    deps: [':build:bin', lab-lint]
+    cmd: >-
+      env -i PATH="$PATH" LANG=C.UTF-8
+      HOME="$(/usr/bin/getent passwd "$(/usr/bin/id -u)"| /usr/bin/cut -d: -f6)"
+      XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR"
+      ANSIBLE_CONFIG="$PWD/ansible.cfg" ANSIBLE_HOME="$PWD/.venv/.ansible"
+      MOLECULE_EPHEMERAL_DIRECTORY="$(mktemp -d "$PWD/.venv/openwrt.XXXXXXXX")"
+      UV_OFFLINE=true UV_FROZEN=true UV_NO_SYNC=true UV_PYTHON_DOWNLOADS=never
+      uv run --group lab molecule test --scenario-name openwrt
+
+  check-lab-installed:
+    internal: true
+    deps: [check-installed]
+    preconditions:
+      - sh: test -x .venv/bin/molecule
+        msg: Run mise exec -- task ansible:lab-deps first.
+      - sh: >-
+          test -f
+          collections/vendors/ansible_collections/containers/podman/MANIFEST.json
+        msg: Run mise exec -- task ansible:lab-galaxy first.
 
   check-installed:
     internal: true

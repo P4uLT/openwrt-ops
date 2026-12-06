@@ -87,9 +87,13 @@ run Ansible, or apply changes.
    Both forms print `create`, `update`, `delete`, and `unchanged` counts as a
    preview of owned changes. Add `--format json` to print the same
    [counts as a JSON object](../cli-reference.md#report-formats).
-   With `--output`, counts appear only after successful publication. The delta
-   includes before/after record values and is sensitive when inputs are real.
-   It is not executable and does not prove the baseline is current.
+   With `--output`, counts appear only after successful publication. The
+   [typed artifact](../cli-reference.md#migration-artifacts) can contain
+   private record values. It is not executable and does not prove the
+   baseline is current.
+
+The [disposable lab](../../examples/ansible/lab/README.md) generates a plan
+from its own synthetic fixtures. Do not pass real inputs or saved plans to it.
 
 Use a local filesystem that supports hard links. All three commands accept
 `-o` as shorthand for `--output`. They refuse existing destinations and

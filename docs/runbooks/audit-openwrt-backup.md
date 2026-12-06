@@ -48,8 +48,9 @@ comprehensive secret scan. The audit does not validate all UCI semantics and
 does not prove that a restore will work. If the audit fails, check the input
 locally; do not unpack the archive wholesale or share its contents.
 
-`task backup:audit` checks only the committed synthetic fixture and is not
-the command for a real backup.
+`task backup:audit` checks only the [audit test fixture](../../internal/backupaudit/testdata/synthetic-backup.tar.gz).
+For a local walkthrough from audit through import, use the separate
+[synthetic migration backup](migrate-openwrt-records.md#try-the-workflow-with-the-synthetic-backup).
 
 ## Input limits
 

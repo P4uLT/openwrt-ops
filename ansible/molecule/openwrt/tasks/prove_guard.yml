@@ -1,0 +1,82 @@
+---
+- name: Select a wrong guest ID or the untouched seal
+  ansible.builtin.set_fact:
+    lab_test_delta: >-
+      {{ lab_delta | combine({'id': '0' * 64}) if lab_negative == 'wrong_id'
+      else lab_delta }}
+    lab_pristine_plan: "{{ lookup('ansible.builtin.file', lab_plan_path, rstrip=false) }}"
+  no_log: true
+
+- name: Stage an unmanaged change without applying it
+  ansible.builtin.command:
+    argv: "{{ lab_podman + ['exec', lab_owned_id, 'uci', 'set', 'dhcp.lab_dns.domainneeded=0'] }}"
+  when: lab_negative in ['pending', 'drift']
+  changed_when: true
+  delegate_to: localhost
+
+- name: Commit only the unmanaged drift injection
+  ansible.builtin.command:
+    argv: "{{ lab_podman + ['exec', lab_owned_id, 'uci', 'commit', 'dhcp'] }}"
+  when: lab_negative == 'drift'
+  changed_when: true
+  delegate_to: localhost
+
+- name: Tamper with the artifact without changing the seal
+  ansible.builtin.copy:
+    content: '{}'
+    dest: "{{ lab_plan_path }}"
+    mode: '0600'
+  when: lab_negative == 'tampered'
+  delegate_to: localhost
+
+- name: Check that the exact named guard fails without entering the role
+  vars:
+    lab_guard_delta: "{{ lab_test_delta }}"
+  block:
+    - name: Attempt the real apply with a deliberately invalid delta
+      ansible.builtin.include_tasks: apply.yml
+
+    - name: Flag improper acceptance of the invalid delta
+      ansible.builtin.fail:
+        msg: The guard accepted an invalid fixture delta.
+  rescue:
+    - name: Require refusal from the pre-apply guard itself
+      ansible.builtin.assert:
+        that:
+          - ansible_failed_result.msg == 'Lab refused a stale or tampered delta before apply.'
+        success_msg: "Refused {{ lab_negative }} before any role operation."
+  always:
+    - name: Clear deliberately injected UCI staging
+      ansible.builtin.command:
+        argv: "{{ lab_podman + ['exec', lab_owned_id, 'uci', 'revert', 'dhcp'] }}"
+      when: lab_negative == 'pending'
+      changed_when: true
+      delegate_to: localhost
+
+    - name: Restore deliberate uncontrolled bytes without a service reload
+      ansible.builtin.command:
+        argv: "{{ lab_podman + ['exec', '--interactive', lab_owned_id, 'tee', lab_dhcp] }}"
+        stdin: "{{ lab_preimage | b64decode }}"
+        stdin_add_newline: false
+      when: lab_negative == 'drift'
+      changed_when: true
+      no_log: true
+      delegate_to: localhost
+
+    - name: Restore the sealed planner artifact after the tamper case
+      ansible.builtin.copy:
+        dest: "{{ lab_plan_path }}"
+        content: "{{ lab_pristine_plan }}"
+        mode: '0600'
+      when: lab_negative == 'tampered'
+      delegate_to: localhost
+      no_log: true
+
+- name: Verify the fixture still has exactly the original UCI state after the negative case
+  ansible.builtin.include_tasks: read_native.yml
+
+- name: Require identical bytes and clean staging
+  ansible.builtin.assert:
+    that:
+      - lab_raw == lab_preimage
+      - lab_pending == ''

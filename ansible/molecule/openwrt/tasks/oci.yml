@@ -1,0 +1,170 @@
+---
+- name: Define the paths and mount allowlist for this exact guest
+  ansible.builtin.set_fact:
+    lab_metadata_dirs:
+      - "{{ lab_graph }}/overlay-containers/{{ lab_owned_id }}/userdata"
+      - "{{ lab_run_root }}/overlay-containers/{{ lab_owned_id }}/userdata"
+    lab_pseudo:
+      /proc: [proc, proc]
+      /sys: [sysfs, sysfs]
+      /dev: [tmpfs, tmpfs]
+      /dev/pts: [devpts, devpts]
+      /dev/mqueue: [mqueue, mqueue]
+      /dev/shm: [tmpfs, shm]
+      /sys/fs/cgroup: [cgroup, cgroup]
+    lab_generated:
+      /etc/hostname: hostname
+      /etc/hosts: hosts
+      /etc/resolv.conf: resolv.conf
+      /run/.containerenv: .containerenv
+      /dev/shm: shm
+
+- name: Verify the initialized container settings before workload start
+  ansible.builtin.assert:
+    that:
+      - lab_guest.State.Status == 'initialized'
+      - lab_guest.State.Pid | int > 1
+      - lab_guest.HostConfig.NetworkMode == 'none'
+      - lab_guest.HostConfig.IpcMode == 'private'
+      - lab_guest.HostConfig.PidMode == 'private'
+      - lab_guest.HostConfig.UTSMode == 'private'
+      - lab_guest.HostConfig.CgroupMode == 'private'
+      - not lab_guest.HostConfig.Privileged
+      - not lab_guest.HostConfig.Devices
+      - not (lab_guest.HostConfig.DeviceRequests | default([]))
+      - not lab_guest.HostConfig.Binds
+      - not lab_guest.HostConfig.PortBindings
+      - not lab_guest.HostConfig.PublishAllPorts
+      - lab_guest.HostConfig.CapAdd == ['CAP_NET_RAW']
+      - not lab_guest.Mounts
+      - not lab_guest.NetworkSettings.Ports
+      - lab_guest.NetworkSettings.Networks.keys() | list | difference(['none']) | length == 0
+      - not (lab_guest.NetworkSettings.Networks.none.IPAddress | default(''))
+      - not (lab_guest.NetworkSettings.Networks.none.GlobalIPv6Address | default(''))
+      - lab_guest.OCIConfigPath | basename == 'config.json'
+      - lab_guest.OCIConfigPath | dirname in lab_metadata_dirs
+
+- name: Resolve the exact OCI metadata path without symlinks
+  ansible.builtin.command:
+    argv: [/usr/bin/readlink, -e, "{{ lab_guest.OCIConfigPath }}"]
+  changed_when: false
+  register: lab_oci_path
+  failed_when: lab_oci_path.rc != 0 or lab_oci_path.stdout != lab_guest.OCIConfigPath
+
+- name: Stat the bound OCI metadata
+  ansible.builtin.stat:
+    path: "{{ lab_guest.OCIConfigPath }}"
+    follow: false
+    get_checksum: false
+  register: lab_oci_stat
+
+- name: Require bounded and owned OCI metadata
+  ansible.builtin.assert:
+    that:
+      - lab_oci_stat.stat.isreg
+      - lab_oci_stat.stat.uid | int == lab_uid | int
+      - lab_oci_stat.stat.size | int <= 1048576
+      - lab_oci_stat.stat.mode is match('^0[0-7][0145][0145]$')
+
+- name: Load the initialized OCI specification
+  ansible.builtin.set_fact:
+    lab_oci: "{{ lookup('ansible.builtin.file', lab_guest.OCIConfigPath) | from_json }}"
+    lab_caps_default:
+      - CAP_CHOWN
+      - CAP_DAC_OVERRIDE
+      - CAP_FOWNER
+      - CAP_FSETID
+      - CAP_KILL
+      - CAP_NET_BIND_SERVICE
+      - CAP_SETFCAP
+      - CAP_SETGID
+      - CAP_SETPCAP
+      - CAP_SETUID
+      - CAP_SYS_CHROOT
+  no_log: true
+
+- name: Refuse alternate executable, hooks, devices, host namespaces and seccomp bypass
+  ansible.builtin.assert:
+    that:
+      - lab_oci.process.args == ['/sbin/init']
+      - not lab_oci.hooks | default({})
+      - not lab_oci.linux.devices | default([])
+      - lab_oci.linux.namespaces | selectattr('path', 'defined') | length == 0
+      - >-
+        ['pid', 'ipc', 'uts', 'network', 'mount', 'cgroup']
+        | difference(lab_oci.linux.namespaces | map(attribute='type')) | length == 0
+      - lab_oci.linux.seccomp.defaultAction in ['SCMP_ACT_ERRNO', 'SCMP_ACT_KILL']
+      - lab_oci.mounts | map(attribute='destination') | unique | length == lab_oci.mounts | length
+
+- name: Verify the enumerated OCI capability sets
+  ansible.builtin.assert:
+    that:
+      - item.value | difference(lab_caps_default + ['CAP_NET_RAW']) | length == 0
+      - item.key not in ['bounding', 'effective', 'permitted'] or 'CAP_NET_RAW' in item.value
+    quiet: true
+  loop: "{{ lab_oci.process.capabilities | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Refuse mounts outside the approved kernel and per-container paths
+  ansible.builtin.assert:
+    that:
+      - >-
+        [item.type, item.source] == lab_pseudo[item.destination] | default([])
+        or (item.type == 'bind'
+        and item.destination in lab_generated
+        and (item.source | dirname) in lab_metadata_dirs
+        and (item.source | basename) == lab_generated[item.destination]
+        and 'rprivate' in item.options
+        and (item.destination != '/dev/shm'
+        or ['nosuid', 'nodev', 'noexec'] | difference(item.options) | length == 0))
+    quiet: true
+  loop: "{{ lab_oci.mounts }}"
+  loop_control:
+    label: "{{ item.destination }}"
+
+- name: Confirm runtime-generated bind sources are canonical
+  ansible.builtin.command:
+    argv: [/usr/bin/readlink, -e, "{{ item.source }}"]
+  changed_when: false
+  register: lab_bind
+  failed_when: lab_bind.rc != 0 or lab_bind.stdout != item.source
+  loop: "{{ lab_oci.mounts | selectattr('type', 'equalto', 'bind') | list }}"
+  loop_control:
+    label: "{{ item.destination }}"
+
+- name: Stat only the approved per-container generated mounts
+  ansible.builtin.stat:
+    path: "{{ item.source }}"
+    follow: false
+    get_checksum: false
+  loop: "{{ lab_oci.mounts | selectattr('type', 'equalto', 'bind') | list }}"
+  loop_control:
+    label: "{{ item.destination }}"
+  register: lab_mount_stats
+
+- name: Require generated mounts owned by the rootless controller
+  ansible.builtin.assert:
+    that:
+      - item.stat.uid | int == lab_uid | int
+      - (item.item.destination == '/dev/shm') | ternary(item.stat.isdir, item.stat.isreg)
+    quiet: true
+  loop: "{{ lab_mount_stats.results }}"
+  loop_control:
+    label: "{{ item.item.destination }}"
+
+- name: Inspect the initialized process's UID mapping and namespace
+  ansible.builtin.command:
+    argv: "{{ item }}"
+  loop:
+    - [/usr/bin/cat, "/proc/{{ lab_guest.State.Pid }}/uid_map"]
+    - [/usr/bin/readlink, "/proc/{{ lab_guest.State.Pid }}/ns/user"]
+    - [/usr/bin/readlink, /proc/self/ns/user]
+  changed_when: false
+  register: lab_kernel
+
+- name: Require a separate user namespace mapped to the nonroot controller
+  ansible.builtin.assert:
+    that:
+      - lab_kernel.results[0].stdout is search('(?m)^\s*0\s+' + (lab_uid | string) + '\s+')
+      - lab_kernel.results[1].stdout != lab_kernel.results[2].stdout

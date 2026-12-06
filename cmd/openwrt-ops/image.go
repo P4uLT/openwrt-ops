@@ -1,15 +1,14 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"math"
 	"strconv"
-	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/P4uLT/openwrt-ops/internal/asuclient"
 	"github.com/P4uLT/openwrt-ops/internal/imageverify"
 )
 
@@ -18,30 +17,20 @@ const imageVerifyFailure = "error: cannot verify image\n"
 // newImageCmd groups offline image inspection. Everything it runs reads
 // regular local files; nothing is mounted or written.
 func newImageCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "image",
-		Short: "Verify downloaded images offline",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return usageError{errors.New("a subcommand is required: verify")}
-		},
-	}
+	cmd := commandGroup("image", "Verify downloaded images offline")
 	cmd.AddCommand(newImageVerifyCmd())
 	return cmd
 }
 
 func newImageVerifyCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "verify [--sha256 <expected>] [--max-expand-mib <n>] <image.img.gz>",
-		Short: "Check a gzipped image offline before any installation",
+		Use:     "verify IMAGE",
+		Short:   "Verify a gzipped image offline",
+		Long:    "Check a gzip file offline. The file must have a DOS/MBR partition table and SquashFS rootfs. Report size and layout. An expected SHA-256 checks transfer integrity, not authenticity. Nothing is mounted or written.",
+		Example: "  openwrt-ops image verify fixture.img.gz",
 		Args: func(cmd *cobra.Command, args []string) error {
-			if len(args) != 1 || args[0] == "" {
-				return usageError{errors.New("verify takes exactly one image path")}
-			}
-			// A dash-prefixed path is an argument only when it follows the
-			// end-of-flags marker; anything else pflag rejects as a flag
-			// before this validator runs.
-			if strings.HasPrefix(args[0], "-") && cmd.Flags().ArgsLenAtDash() != 0 {
-				return usageError{errors.New("verify takes exactly one image path")}
+			if !pathOperand(cmd, args) {
+				return usageError{reason: "verify takes exactly one image path"}
 			}
 			return nil
 		},
@@ -49,6 +38,9 @@ func newImageVerifyCmd() *cobra.Command {
 			expected, err := cmd.Flags().GetString("sha256")
 			if err != nil {
 				return err
+			}
+			if cmd.Flags().Changed("sha256") && !asuclient.ValidSHA256(expected) {
+				return usageError{reason: "--sha256 must be a 64-digit hexadecimal SHA-256"}
 			}
 			maxExpandMiB, err := cmd.Flags().GetInt64("max-expand-mib")
 			if err != nil {
@@ -59,7 +51,7 @@ func newImageVerifyCmd() *cobra.Command {
 			// byte shift must not overflow int64.
 			const maxExpandUpperBound = math.MaxInt64 >> 20
 			if maxExpandMiB < 1 || maxExpandMiB > maxExpandUpperBound {
-				return usageError{errors.New("--max-expand-mib must be between 1 and 8796093022207")}
+				return usageError{reason: "--max-expand-mib must be between 1 and 8796093022207"}
 			}
 			opts := imageverify.Options{
 				ExpectedSHA256: expected,
@@ -72,22 +64,23 @@ func newImageVerifyCmd() *cobra.Command {
 				return err
 			}
 
-			stdout := cmd.OutOrStdout()
-			fmt.Fprintf(stdout, "Verified %s: gzip %d bytes, expanded %d bytes.\n",
-				strconv.Quote(path), result.GzipBytes, result.ExpandedBytes)
-			fmt.Fprintf(stdout, "Rootfs: %d MiB (partition %d, type 0x83).\n",
-				result.RootfsBytes/(1<<20), result.RootfsIndex)
-			fmt.Fprintf(stdout, "SquashFS: v%d, %d bytes used.\n",
-				result.SquashfsMajor, result.SquashfsBytesUsed)
-			fmt.Fprintf(stdout, "Minimum target size: %d bytes.\n", result.MinTargetBytes)
-			if result.PartitionEndBeyondImage {
-				io.WriteString(stdout, "Note: partition end exceeds stored image; padded rootfs is not corruption.\n")
-			}
-			io.WriteString(stdout, "Nothing was mounted or written.\n")
-			return nil
+			return writeReport(cmd, projectImage(*result), func(out io.Writer) {
+				fmt.Fprintf(out, "Verified %s: gzip %d bytes, expanded %d bytes.\n",
+					strconv.Quote(path), result.GzipBytes, result.ExpandedBytes)
+				fmt.Fprintf(out, "Rootfs: %d MiB (partition %d, type 0x83).\n",
+					result.RootfsBytes/(1<<20), result.RootfsIndex)
+				fmt.Fprintf(out, "SquashFS: v%d, %d bytes used.\n",
+					result.SquashfsMajor, result.SquashfsBytesUsed)
+				fmt.Fprintf(out, "Minimum target size: %d bytes.\n", result.MinTargetBytes)
+				if result.PartitionEndBeyondImage {
+					io.WriteString(out, "Note: partition end exceeds stored image; padded rootfs is not corruption.\n")
+				}
+				io.WriteString(out, "Nothing was mounted or written.\n")
+			})
 		},
 	}
 	cmd.Flags().String("sha256", "", "expected hex SHA-256 of the stored gzip file")
 	cmd.Flags().Int64("max-expand-mib", 1536, "bound on the expanded image size")
+	addReportFormat(cmd)
 	return cmd
 }

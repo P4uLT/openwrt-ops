@@ -2,11 +2,9 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"strconv"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -18,26 +16,22 @@ const (
 	auditError   = "cannot audit backup archive"
 )
 
-func newAuditCmd(audit func(string) (backupaudit.Findings, error)) *cobra.Command {
+func newAuditCmd(audit func(string) (backupaudit.Findings, error), legacy bool) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "audit [--json] <backup.tar.gz>",
-		Short: "Audit an OpenWrt backup archive",
+		Use:     "audit BACKUP",
+		Short:   "Audit a native OpenWrt backup offline",
+		Long:    "Inventory a native OpenWrt .tar.gz backup offline. Report archive metadata, not file contents. Nothing is extracted or restored.",
+		Example: "  openwrt-ops backup audit fixture-backup.tar.gz",
 		Args: func(cmd *cobra.Command, args []string) error {
-			if len(args) != 1 || args[0] == "" {
-				return usageError{errors.New("audit takes exactly one backup archive path")}
-			}
-			// A dash-prefixed path is an argument only when it follows the
-			// end-of-flags marker; anything else pflag rejects as a flag
-			// before this validator runs.
-			if strings.HasPrefix(args[0], "-") && cmd.Flags().ArgsLenAtDash() != 0 {
-				return usageError{errors.New("audit takes exactly one backup archive path")}
+			if !pathOperand(cmd, args) {
+				return usageError{reason: "audit takes exactly one backup archive path"}
 			}
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			jsonOut, err := cmd.Flags().GetBool("json")
-			if err != nil {
-				return err
+			var jsonOut bool
+			if legacy {
+				jsonOut, _ = cmd.Flags().GetBool("json")
 			}
 			path := args[0]
 			findings, err := audit(path)
@@ -60,11 +54,18 @@ func newAuditCmd(audit func(string) (backupaudit.Findings, error)) *cobra.Comman
 				}
 				return nil
 			}
-			renderAudit(cmd.OutOrStdout(), path, findings)
-			return nil
+			return writeReport(cmd, findings, func(out io.Writer) {
+				renderAudit(out, path, findings)
+			})
 		},
 	}
-	cmd.Flags().Bool("json", false, "emit findings as JSON")
+	if legacy {
+		cmd.Use = "audit BACKUP [--json]"
+		cmd.Example = "  openwrt-ops audit --json fixture-backup.tar.gz"
+		cmd.Flags().Bool("json", false, "emit findings as JSON")
+	} else {
+		addReportFormat(cmd)
+	}
 	return cmd
 }
 

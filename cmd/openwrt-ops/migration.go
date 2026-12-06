@@ -14,10 +14,9 @@ import (
 )
 
 var (
-	errMigrationUsage  = usageError{errors.New("migration requires explicit flag arguments")}
+	errMigrationUsage  = usageError{reason: "migration requires explicit flag arguments"}
 	errMigrationRead   = errors.New("cannot read migration input file")
 	errMigrationOutput = errors.New("cannot publish migration JSON to a new file")
-	errMigrationReport = errors.New("cannot write migration plan counts")
 	errSelectionData   = errors.New("invalid migration selection")
 	errDesiredData     = errors.New("invalid migration desired state")
 	errBaselineData    = errors.New("invalid migration baseline")
@@ -26,13 +25,7 @@ var (
 )
 
 func newMigrationCmd() *cobra.Command {
-	cmd := &cobra.Command{
-		Use: "migration", Short: "Import and plan DHCP/DNS records offline", Args: migrationNoArgs,
-		RunE: func(*cobra.Command, []string) error {
-			return usageError{errors.New("a migration subcommand is required: template, import, or plan")}
-		},
-	}
-	cmd.SetFlagErrorFunc(func(*cobra.Command, error) error { return errMigrationUsage })
+	cmd := commandGroup("migration", "Select and plan DHCP/DNS records offline")
 	cmd.AddCommand(newMigrationImportCmd(), newMigrationPlanCmd(), newMigrationTemplateCmd())
 	return cmd
 }
@@ -47,8 +40,11 @@ func migrationNoArgs(_ *cobra.Command, args []string) error {
 func newMigrationImportCmd() *cobra.Command {
 	var backupPath, selectionPath, out string
 	cmd := &cobra.Command{
-		Use: "import --backup BACKUP --selection FILE --output NEW_FILE", Short: "Import selected records into a candidate file",
-		Args: migrationNoArgs,
+		Use:     "import --backup BACKUP --selection FILE --output NEW_FILE",
+		Short:   "Import reviewed records into a candidate file",
+		Long:    "Import selected DHCP/DNS records offline from a reviewed native backup. Write candidate JSON only to a new protected file, not stdout or -. Nothing is applied.",
+		Example: "  openwrt-ops migration import --backup fixture-backup.tar.gz --selection fixture-selection.json -o fixture-desired.json",
+		Args:    migrationNoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if backupPath == "" || selectionPath == "" || out == "" {
 				return errMigrationUsage
@@ -77,8 +73,9 @@ func newMigrationPlanCmd() *cobra.Command {
 	var desiredPath, baselinePath, out string
 	cmd := &cobra.Command{
 		Use: "plan --desired FILE --baseline FILE [--output NEW_FILE]", Short: "Preview owned DHCP/DNS changes offline",
-		Long: "Desired: the records you want on the router.\nBaseline: the records the router has today, each marked owned true or false.\nThe counts line is a preview of owned changes.",
-		Args: migrationNoArgs,
+		Long:    "Compare DHCP/DNS records offline.\nDesired: the records you want on the router.\nBaseline: the records the router has today, each marked owned true or false.\nReport counts only as a preview of owned changes. With --output, write typed plan JSON to a new protected file, not stdout or -. Nothing is applied.",
+		Example: "  openwrt-ops migration plan --desired fixture-desired.json --baseline fixture-baseline.json",
+		Args:    migrationNoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			writePlan := cmd.Flags().Changed("output")
 			if desiredPath == "" || baselinePath == "" || (writePlan && out == "") {
@@ -102,15 +99,15 @@ func newMigrationPlanCmd() *cobra.Command {
 				}
 			}
 			c := plan.Counts
-			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "create=%d update=%d delete=%d unchanged=%d\n", c.Create, c.Update, c.Delete, c.Unchanged); err != nil {
-				return migrationFailure(cmd, errMigrationReport)
-			}
-			return nil
+			return writeReport(cmd, c, func(out io.Writer) {
+				fmt.Fprintf(out, "create=%d update=%d delete=%d unchanged=%d\n", c.Create, c.Update, c.Delete, c.Unchanged)
+			})
 		},
 	}
 	cmd.Flags().StringVar(&desiredPath, "desired", "", "V1 desired records JSON file")
 	cmd.Flags().StringVar(&baselinePath, "baseline", "", "V1 baseline records JSON file")
 	cmd.Flags().StringVarP(&out, "output", "o", "", "new destination for typed plan JSON (optional)")
+	addReportFormat(cmd)
 	return cmd
 }
 

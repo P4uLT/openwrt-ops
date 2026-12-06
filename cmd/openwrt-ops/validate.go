@@ -2,9 +2,7 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
-	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -16,11 +14,13 @@ const (
 
 func newValidateCmd(load func(string) (map[string]json.RawMessage, error)) *cobra.Command {
 	return &cobra.Command{
-		Use:   "validate <manifest.json>",
-		Short: "Validate a public firmware manifest locally",
+		Use:     "validate MANIFEST",
+		Short:   "Validate a firmware manifest offline",
+		Long:    "Check the local firmware manifest contract offline. Report the verdict without checking package availability or writing files.",
+		Example: "  openwrt-ops firmware validate fixture-manifest.json",
 		Args: func(cmd *cobra.Command, args []string) error {
-			if len(args) != 1 || args[0] == "" || strings.HasPrefix(args[0], "-") {
-				return usageError{errors.New("validate takes exactly one manifest path")}
+			if !pathOperand(cmd, args) {
+				return usageError{reason: "validate takes exactly one manifest path"}
 			}
 			return nil
 		},
@@ -29,8 +29,9 @@ func newValidateCmd(load func(string) (map[string]json.RawMessage, error)) *cobr
 				io.WriteString(cmd.ErrOrStderr(), validateFailure)
 				return err
 			}
-			io.WriteString(cmd.OutOrStdout(), validateSuccess)
-			return nil
+			return writeReport(cmd, manifestReport{Valid: true}, func(out io.Writer) {
+				io.WriteString(out, validateSuccess)
+			})
 		},
 	}
 }

@@ -11,7 +11,7 @@ tasks:
       - sh: test -n "$OPENWRT_OPS_TASK_MANIFEST"
         msg: Set MANIFEST to the firmware manifest path.
     cmd: >-
-      env {{.GO_OFFLINE}} go run ./cmd/openwrt-ops validate
+      env {{.GO_OFFLINE}} go run ./cmd/openwrt-ops firmware validate
       -- "$OPENWRT_OPS_TASK_MANIFEST"
     env:
       OPENWRT_OPS_TASK_MANIFEST: '{{.MANIFEST}}'
@@ -19,7 +19,7 @@ tasks:
   backup:audit:
     desc: Audit the committed synthetic backup fixture locally
     cmd: >-
-      env {{.GO_OFFLINE}} go run ./cmd/openwrt-ops audit
+      env {{.GO_OFFLINE}} go run ./cmd/openwrt-ops backup audit --
       internal/backupaudit/testdata/synthetic-backup.tar.gz
 
   # Keep task inputs separate from the shell environment used for argv.

@@ -22,7 +22,7 @@ run Ansible, or apply changes.
    Its output includes paths, so keep it out of shared logs.
 
    ```sh
-   ./build/openwrt-ops audit "$BACKUP"
+   ./build/openwrt-ops backup audit -- "$BACKUP"
    ```
 
 4. Set `SELECTION` to a new path in the protected directory. Use the same
@@ -85,7 +85,8 @@ run Ansible, or apply changes.
    ```
 
    Both forms print `create`, `update`, `delete`, and `unchanged` counts as a
-   preview of owned changes.
+   preview of owned changes. Add `--format json` to print the same
+   [counts as a JSON object](../cli-reference.md#report-formats).
    With `--output`, counts appear only after successful publication. The delta
    includes before/after record values and is sensitive when inputs are real.
    It is not executable and does not prove the baseline is current.
@@ -106,7 +107,7 @@ DEMO=$(mktemp -d)
 BACKUP=examples/ansible/synthetic-backup.tar.gz
 SELECTION="$DEMO/selection.json"
 CANDIDATE="$DEMO/candidate.json"
-./build/openwrt-ops audit "$BACKUP"
+./build/openwrt-ops backup audit -- "$BACKUP"
 ./build/openwrt-ops migration template --backup "$BACKUP" --output "$SELECTION"
 ```
 

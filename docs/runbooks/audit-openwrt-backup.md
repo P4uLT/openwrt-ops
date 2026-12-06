@@ -26,10 +26,12 @@ OpenWrt created the file; use a backup from a trusted source.
 4. From the repository root, run:
 
    ```sh
-   ./build/openwrt-ops audit private/BACKUP_NAME.tar.gz
+   ./build/openwrt-ops backup audit private/BACKUP_NAME.tar.gz
    ```
 
-   Add `--json` before the path for a machine-readable findings document.
+   Add `--format json` for machine-readable findings. See the
+   [CLI reference](../cli-reference.md#report-formats) for the fields.
+
    The command reads tar members without extracting them. Output contains
    paths, counts, sizes, and flags, never member contents or symlink targets.
 

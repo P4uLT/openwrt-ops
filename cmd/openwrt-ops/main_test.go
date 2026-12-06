@@ -52,8 +52,7 @@ func runCLI(stdout, stderr io.Writer, load func(string) (map[string]json.RawMess
 	return execute(root, args)
 }
 
-// assertUsage pins a usage error: usage text lands on stderr, names both
-// subcommands, and nothing lands on stdout.
+// assertUsage checks the streams; TestCLIHelpAndMisuse pins exact hints.
 func assertUsage(t *testing.T, stdout, stderr string) {
 	t.Helper()
 	if stdout != "" {
@@ -62,8 +61,8 @@ func assertUsage(t *testing.T, stdout, stderr string) {
 	if stderr == "" {
 		t.Fatal("expected usage on stderr, got none")
 	}
-	if !strings.Contains(stderr, "validate") || !strings.Contains(stderr, "audit") {
-		t.Fatalf("usage on stderr must name both subcommands, got %q", stderr)
+	if !strings.HasPrefix(stderr, "error: ") || !strings.Contains(stderr, "\nRun 'openwrt-ops") || !strings.HasSuffix(stderr, " --help' for usage.\n") {
+		t.Fatalf("expected a fixed diagnostic and help hint, got %q", stderr)
 	}
 }
 
@@ -98,17 +97,17 @@ func TestRunValidate(t *testing.T) {
 		usage   bool     // usage error: assertUsage
 		help    []string // help output: assertHelp with these names
 	}{
-		{name: "valid", args: []string{"validate", "input.json"}, path: "input.json", out: success},
-		{name: "missing file", args: []string{"validate", "missing.json"}, path: "missing.json", loadErr: os.ErrNotExist, code: 1, err: failure},
-		{name: "rejected manifest", args: []string{"validate", "input.json"}, path: "input.json", loadErr: errors.New("synthetic private value"), code: 1, err: failure},
+		{name: "valid", args: []string{"firmware", "validate", "input.json"}, path: "input.json", out: success},
+		{name: "missing file", args: []string{"firmware", "validate", "missing.json"}, path: "missing.json", loadErr: os.ErrNotExist, code: 1, err: failure},
+		{name: "rejected manifest", args: []string{"firmware", "validate", "input.json"}, path: "input.json", loadErr: errors.New("synthetic private value"), code: 1, err: failure},
 		{name: "no command", code: 2, usage: true},
 		{name: "unknown command", args: []string{"other"}, code: 2, usage: true},
-		{name: "unknown option", args: []string{"validate", "--unknown"}, code: 2, usage: true},
-		{name: "missing path", args: []string{"validate"}, code: 2, usage: true},
-		{name: "empty path", args: []string{"validate", ""}, code: 2, usage: true},
-		{name: "extra argument", args: []string{"validate", "input.json", "extra"}, code: 2, usage: true},
-		{name: "global help", args: []string{"--help"}, help: []string{"validate", "audit"}},
-		{name: "validate help", args: []string{"validate", "--help"}, help: []string{"validate"}},
+		{name: "unknown option", args: []string{"firmware", "validate", "--unknown"}, code: 2, usage: true},
+		{name: "missing path", args: []string{"firmware", "validate"}, code: 2, usage: true},
+		{name: "empty path", args: []string{"firmware", "validate", ""}, code: 2, usage: true},
+		{name: "extra argument", args: []string{"firmware", "validate", "input.json", "extra"}, code: 2, usage: true},
+		{name: "global help", args: []string{"--help"}, help: []string{"firmware", "backup"}},
+		{name: "validate help", args: []string{"firmware", "validate", "--help"}, help: []string{"validate"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
@@ -147,7 +146,7 @@ func TestRunValidate(t *testing.T) {
 		}
 		var stdout, stderr bytes.Buffer
 		load := manifest.NewLoader().Load
-		if code := runCLI(&stdout, &stderr, load, noAudit(t), []string{"validate", path}); code != 1 || stdout.Len() != 0 || stderr.String() != "error: cannot validate firmware manifest\n" {
+		if code := runCLI(&stdout, &stderr, load, noAudit(t), []string{"firmware", "validate", path}); code != 1 || stdout.Len() != 0 || stderr.String() != "error: cannot validate firmware manifest\n" {
 			t.Fatalf("exit=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 		}
 	})
@@ -283,7 +282,7 @@ func TestRunAudit(t *testing.T) {
 	}{
 		{
 			name: "human success",
-			args: []string{"audit", "backup.tar.gz"}, path: "backup.tar.gz",
+			args: []string{"backup", "audit", "backup.tar.gz"}, path: "backup.tar.gz",
 			out: header + `Sensitive: "etc/config/wireless"` + "\n" + `Sensitive: "etc/dropbear/dropbear"` + "\n" + `Sensitive: "etc/rc.local"` + "\n" + `Sensitive: "etc/shadow"` + "\n" + `Symlink: "etc/board-link"` + "\n" + `Anomaly: "var/log/foo"` + "\n",
 		},
 		{
@@ -293,25 +292,25 @@ func TestRunAudit(t *testing.T) {
 		},
 		{
 			name: "escaped sensitive path",
-			args: []string{"audit", "backup.tar.gz"}, path: "backup.tar.gz",
+			args: []string{"backup", "audit", "backup.tar.gz"}, path: "backup.tar.gz",
 			findings: &escapedFindings,
 			out:      header + `Sensitive: "etc/dropbear/\x1b\nroot"` + "\n",
 		},
 		{
 			name: "escaped symlink path",
-			args: []string{"audit", "backup.tar.gz"}, path: "backup.tar.gz",
+			args: []string{"backup", "audit", "backup.tar.gz"}, path: "backup.tar.gz",
 			findings: &escapedLinkFindings,
 			out:      header + `Symlink: "etc/\x1b\nlink"` + "\n",
 		},
 		{
 			name: "escaped archive argument",
-			args: []string{"audit", "backup\n\x1b.tar.gz"}, path: "backup\n\x1b.tar.gz",
+			args: []string{"backup", "audit", "backup\n\x1b.tar.gz"}, path: "backup\n\x1b.tar.gz",
 			findings: &backupaudit.Findings{ConfigFiles: []backupaudit.ConfigFile{}, Sensitive: []string{}, Anomalies: []string{}, Symlinks: []string{}},
 			out:      `Audited "backup\n\x1b.tar.gz": 0 regular files, 0 config files, 0 DHCP sections.` + "\n",
 		},
 		{
 			name: "json escaped sensitive path",
-			args: []string{"audit", "--json", "backup.tar.gz"}, path: "backup.tar.gz",
+			args: []string{"backup", "audit", "--format", "json", "backup.tar.gz"}, path: "backup.tar.gz",
 			findings: &escapedFindings,
 			check: func(t *testing.T, stdout string) {
 				t.Helper()
@@ -329,7 +328,7 @@ func TestRunAudit(t *testing.T) {
 			},
 		},
 		{
-			name: "human rejection", args: []string{"audit", "backup.tar.gz"}, path: "backup.tar.gz",
+			name: "human rejection", args: []string{"backup", "audit", "backup.tar.gz"}, path: "backup.tar.gz",
 			reject: true, code: 1, err: failure,
 		},
 		{
@@ -347,26 +346,26 @@ func TestRunAudit(t *testing.T) {
 				}
 			},
 		},
-		{name: "no path", args: []string{"audit"}, code: 2, usage: true},
-		{name: "unknown option", args: []string{"audit", "--unknown", "backup.tar.gz"}, code: 2, usage: true},
-		{name: "unknown flag", args: []string{"audit", "--bogus", "x.tar.gz"}, code: 2, usage: true},
-		{name: "missing path after flag", args: []string{"audit", "--json"}, code: 2, usage: true},
-		{name: "extra argument", args: []string{"audit", "backup.tar.gz", "extra"}, code: 2, usage: true},
-		{name: "path starts with dash", args: []string{"audit", "-path"}, code: 2, usage: true},
-		{name: "flag-like path", args: []string{"audit", "-weird.json"}, code: 2, usage: true},
+		{name: "no path", args: []string{"backup", "audit"}, code: 2, usage: true},
+		{name: "unknown option", args: []string{"backup", "audit", "--unknown", "backup.tar.gz"}, code: 2, usage: true},
+		{name: "unknown flag", args: []string{"backup", "audit", "--bogus", "x.tar.gz"}, code: 2, usage: true},
+		{name: "missing path after flag", args: []string{"backup", "audit", "--format", "json"}, code: 2, usage: true},
+		{name: "extra argument", args: []string{"backup", "audit", "backup.tar.gz", "extra"}, code: 2, usage: true},
+		{name: "path starts with dash", args: []string{"backup", "audit", "-path"}, code: 2, usage: true},
+		{name: "flag-like path", args: []string{"backup", "audit", "-weird.json"}, code: 2, usage: true},
 		{
 			name: "dash path after separator",
-			args: []string{"audit", "--", "-weird.json"}, path: "-weird.json",
+			args: []string{"backup", "audit", "--", "-weird.json"}, path: "-weird.json",
 			findings: &backupaudit.Findings{ConfigFiles: []backupaudit.ConfigFile{}, Sensitive: []string{}, Anomalies: []string{}, Symlinks: []string{}},
 			out:      `Audited "-weird.json": 0 regular files, 0 config files, 0 DHCP sections.` + "\n",
 		},
 		{
 			name: "flag after argument",
-			args: []string{"audit", "backup.tar.gz", "--json"}, path: "backup.tar.gz",
+			args: []string{"backup", "audit", "backup.tar.gz", "--format", "json"}, path: "backup.tar.gz",
 			check: assertJSONFindings,
 		},
-		{name: "empty path", args: []string{"audit", ""}, code: 2, usage: true},
-		{name: "audit help", args: []string{"audit", "--help"}, help: []string{"audit"}},
+		{name: "empty path", args: []string{"backup", "audit", ""}, code: 2, usage: true},
+		{name: "audit help", args: []string{"backup", "audit", "--help"}, help: []string{"audit"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
@@ -422,9 +421,9 @@ func TestRunAuditRealFixture(t *testing.T) {
 	for _, mode := range []string{"human", "json"} {
 		t.Run(mode, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
-			args := []string{"audit", fixture}
+			args := []string{"backup", "audit", fixture}
 			if mode == "json" {
-				args = []string{"audit", "--json", fixture}
+				args = []string{"backup", "audit", "--format", "json", fixture}
 			}
 			code := runCLI(&stdout, &stderr, noLoad(t), backupaudit.Inventory, args)
 			if code != 0 || stderr.Len() != 0 {
@@ -503,9 +502,9 @@ func TestRunASUPrepare(t *testing.T) {
 			path: "input.json", loadErr: errors.New("synthetic loader failure"), code: 1, errOut: failure,
 		},
 		{
-			name: "rejected version code",
+			name: "malformed version code does not load manifest",
 			args: []string{"asu", "prepare", "--version-code", "bad/code", "input.json"},
-			path: "input.json", code: 1, errOut: failure,
+			code: 2, usage: true,
 		},
 		{name: "missing path", args: []string{"asu", "prepare"}, code: 2, usage: true},
 		{name: "missing version code", args: []string{"asu", "prepare", "input.json"}, code: 2, usage: true},

@@ -3,12 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strconv"
-	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -29,30 +27,20 @@ type asuNetwork interface {
 
 // newASUCmd groups offline preparation and explicit network commands.
 func newASUCmd(load func(string) (map[string]json.RawMessage, error), net asuNetwork) *cobra.Command {
-	cmd := &cobra.Command{
-		Use:   "asu",
-		Short: "Prepare Attended Sysupgrade requests locally or check a build",
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return usageError{errors.New("a subcommand is required: prepare, status, fetch, or submit")}
-		},
-	}
+	cmd := commandGroup("asu", "Prepare requests or use the public Attended Sysupgrade service")
 	cmd.AddCommand(newASUPrepareCmd(load), newASUStatusCmd(net.Status), newASUFetchCmd(net.Fetch), newASUSubmitCmd(net.Submit))
 	return cmd
 }
 
 func newASUPrepareCmd(load func(string) (map[string]json.RawMessage, error)) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "prepare <manifest.json>",
-		Short: "Render the ASU build request body and its SHA-256 without sending it",
+		Use:     "prepare MANIFEST --version-code CODE [--output NEW_FILE]",
+		Short:   "Prepare an ASU request offline",
+		Long:    "Prepare a request offline and report its SHA-256. With --output, save the request body to a new file, never stdout. The destination cannot be -. Nothing is sent or looked up.",
+		Example: "  openwrt-ops asu prepare fixture-manifest.json --version-code r12345-example -o fixture-request.json",
 		Args: func(cmd *cobra.Command, args []string) error {
-			if len(args) != 1 || args[0] == "" {
-				return usageError{errors.New("prepare takes exactly one manifest path")}
-			}
-			// A dash-prefixed path is an argument only when it follows the
-			// end-of-flags marker; anything else pflag rejects as a flag
-			// before this validator runs.
-			if strings.HasPrefix(args[0], "-") && cmd.Flags().ArgsLenAtDash() != 0 {
-				return usageError{errors.New("prepare takes exactly one manifest path")}
+			if !pathOperand(cmd, args) {
+				return usageError{reason: "prepare takes exactly one manifest path"}
 			}
 			return nil
 		},
@@ -70,7 +58,16 @@ func newASUPrepareCmd(load func(string) (map[string]json.RawMessage, error)) *co
 				return err
 			}
 			if versionCode == "" {
-				return usageError{errors.New("--version-code is required")}
+				return usageError{reason: "--version-code is required"}
+			}
+			if !asu.ValidVersionCode(versionCode) {
+				return usageError{reason: "--version-code must be a revision token"}
+			}
+			if !asu.ValidFilesystem(filesystem) {
+				return usageError{reason: "--filesystem must be a supported selector"}
+			}
+			if output == "-" {
+				return usageError{reason: "--output must name a new file, not -"}
 			}
 
 			data, err := load(args[0])
@@ -104,18 +101,20 @@ func newASUPrepareCmd(load func(string) (map[string]json.RawMessage, error)) *co
 				}
 			}
 
-			stdout := cmd.OutOrStdout()
-			fmt.Fprintf(stdout, "Endpoint: POST %s\n", asu.BuildEndpoint)
-			fmt.Fprintf(stdout, "Request SHA-256: %s\n", asu.Digest(body))
-			io.WriteString(stdout, "Nothing was sent.\n")
-			if output != "" {
-				fmt.Fprintf(stdout, "Wrote %s.\n", strconv.Quote(output))
-			}
-			return nil
+			digest := asu.Digest(body)
+			return writeReport(cmd, prepareReport{SHA256: digest}, func(out io.Writer) {
+				fmt.Fprintf(out, "Endpoint: POST %s\n", asu.BuildEndpoint)
+				fmt.Fprintf(out, "Request SHA-256: %s\n", digest)
+				io.WriteString(out, "Nothing was sent.\n")
+				if output != "" {
+					fmt.Fprintf(out, "Wrote %s.\n", strconv.Quote(output))
+				}
+			})
 		},
 	}
 	cmd.Flags().String("version-code", "", "expected revision guard from the target image (required)")
 	cmd.Flags().String("filesystem", "squashfs", "filesystem selector for the build")
 	cmd.Flags().StringP("output", "o", "", "write the request body to a new file")
+	addReportFormat(cmd)
 	return cmd
 }

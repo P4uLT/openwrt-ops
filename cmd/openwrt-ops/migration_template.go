@@ -15,9 +15,10 @@ func newMigrationTemplateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "template --backup BACKUP --output NEW_FILE",
 		Short: "Write a private selection skeleton from a native backup",
-		Long: "Write a private selection skeleton from a native backup. First review the audit, then replace the placeholder IDs for the rows you want to import.\n\n" +
-			"The template contains no option values, such as ip, mac, or name. Write it to a protected path in a directory you control.",
-		Args: migrationNoArgs,
+		Long: "Read a native backup offline. First review the audit, then replace the placeholder IDs for the rows you want to import.\n\n" +
+			"The template contains no option values, such as ip, mac, or name. Write it to a new protected path in a directory you control, not stdout or -.",
+		Example: "  openwrt-ops migration template --backup fixture-backup.tar.gz -o fixture-selection.json",
+		Args:    migrationNoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if backupPath == "" || out == "" {
 				return errMigrationUsage

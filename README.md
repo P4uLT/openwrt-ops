@@ -48,7 +48,9 @@ MISE_OFFLINE=1 mise exec -- task firmware:validate MANIFEST="$MANIFEST_FILE"
 ```
 
 The task has no default manifest. With an installed CLI, use
-`openwrt-ops validate "$MANIFEST_FILE"`.
+`openwrt-ops firmware validate -- "$MANIFEST_FILE"`.
+
+Use the [CLI reference](docs/cli-reference.md) for report formats and exit codes.
 
 ## Building the binary
 
@@ -70,7 +72,7 @@ After `task verify` or `task build:bin`, use the built CLI to audit a native
 OpenWrt configuration backup offline:
 
 ```sh
-./build/openwrt-ops audit private/BACKUP_NAME.tar.gz
+./build/openwrt-ops backup audit private/BACKUP_NAME.tar.gz
 ```
 
 Replace `BACKUP_NAME` with the name of your local backup.

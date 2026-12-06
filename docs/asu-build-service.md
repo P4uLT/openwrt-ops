@@ -100,6 +100,9 @@ their own approval and verification; this repository does not automate them.
 
 ## CLI support
 
+See the [CLI reference](cli-reference.md#report-formats) for JSON reports.
+`--output` names a new file, not a report destination; `-` is not accepted.
+
 Only `asu submit`, `asu status`, and `asu fetch` contact ASU, and only on
 explicit invocation. They use the fixed HTTPS service with no endpoint
 override. The CLI does not follow redirects, retry, or poll. Metadata

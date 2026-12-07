@@ -1,0 +1,13 @@
+---
+# Lifecycle destroy: one owned cleanup path per run. remove.yml is safe with
+# or without a receipt: it refuses on untrusted evidence, proves exact /proc
+# ownership before any signal, proves exact-PID absence, and removes the
+# owned disk only after no live process references it.
+- name: Destroy the disposable QEMU OpenWrt fixture
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files: [vars/main.yml]
+  tasks:
+    - name: Run the one owned cleanup path
+      ansible.builtin.include_tasks: tasks/remove.yml

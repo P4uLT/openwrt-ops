@@ -1,0 +1,54 @@
+---
+# Pin the console-read host key and write the run-private SSH configuration.
+# The pin source is the serial console, independent of the network channel:
+# deterministic pinning, never trust-on-first-use.
+- name: Write the pinned known_hosts entry
+  ansible.builtin.copy:
+    dest: "{{ lab_known_hosts }}"
+    content: >-
+      [127.0.0.1]:{{ lab_port }} {{ lab_console.stdout }}
+    mode: '0600'
+  no_log: true
+
+- name: Write the run-private SSH configuration
+  ansible.builtin.copy:
+    dest: "{{ lab_ssh_config }}"
+    content: |
+      Host lab-guest
+        HostName 127.0.0.1
+        Port {{ lab_port }}
+        User root
+        IdentityFile {{ lab_identity }}
+        IdentitiesOnly yes
+        IdentityAgent none
+        UserKnownHostsFile {{ lab_known_hosts }}
+        GlobalKnownHostsFile /dev/null
+        StrictHostKeyChecking yes
+        HostKeyAlgorithms ssh-ed25519
+        BatchMode yes
+        PreferredAuthentications publickey
+        ControlPath none
+        ClearAllForwardings yes
+        ForwardAgent no
+        ForwardX11 no
+        ConnectTimeout 10
+    mode: '0600'
+
+- name: Require the pinned files to be private and user-owned
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: false
+    get_checksum: false
+  loop: ["{{ lab_known_hosts }}", "{{ lab_ssh_config }}", "{{ lab_identity }}"]
+  register: lab_pin_files
+
+- name: Refuse a pin or identity that is not private
+  ansible.builtin.assert:
+    that:
+      - item.stat.isreg | default(false)
+      - item.stat.uid | int == lab_uid | int
+      - item.stat.mode is match('^0600$')
+    quiet: true
+  loop: "{{ lab_pin_files.results }}"
+  loop_control:
+    label: pinned SSH file

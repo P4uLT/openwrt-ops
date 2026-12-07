@@ -44,7 +44,8 @@ The [Ansible Taskfile](../.taskfiles/ansible.yml) runs its recipes in `ansible/`
 ## Check tasks
 
 Run these tasks as `MISE_OFFLINE=1 mise exec -- task TASK_NAME` from the
-repository root. Replace `TASK_NAME` with a name in the table. The recipes
+repository root. The QEMU lab task also needs a KVM-capable host and a
+cached lab image; see the [QEMU lab guide](../examples/ansible/lab/README.md#run-the-qemu-lab). Replace `TASK_NAME` with a name in the table. The recipes
 below show what Task runs in `ansible/`. Use Task instead of invoking a
 recipe alone to retain its environment and preconditions.
 
@@ -57,6 +58,8 @@ recipe alone to retain its environment and preconditions.
 | `ansible:verify` | `syntax`, `lint`, `canary`, and `run`, then `uv run python -I -B -m unittest discover -s tests -p test_controller.py -v` | The controller checks pass. The unit tests also verify inventory, collection versions, and module discovery. |
 | `ansible:lab-lint` | `uv run ansible-lint molecule/openwrt ../examples/ansible/lab/roles` | The scenario and fixture role pass lint. This task does not start a guest. |
 | `ansible:lab` | `build:bin` and `ansible:lab-lint` as prerequisites, then `uv run --group lab molecule test --scenario-name openwrt` | The opt-in [lab gate](../examples/ansible/lab/README.md#run-the-offline-lab) checks guest isolation, convergence, recovery, and cleanup. |
+| `ansible:lab-qemu-lint` | `uv run ansible-lint molecule/openwrt_qemu roles/openwrt_system_basics` | The QEMU scenario and the system-basics role pass lint. This task does not start a guest. |
+| `ansible:lab-qemu` | `ansible:lab-qemu-lint` as a prerequisite, then `uv run --group lab molecule test --scenario-name openwrt_qemu` | The opt-in [QEMU lab gate](../examples/ansible/lab/README.md#run-the-qemu-lab) boots one disposable OpenWrt VM, converges and verifies native system settings, and destroys the guest. |
 
 Checks use `UV_OFFLINE=true`, `UV_FROZEN=true`, `UV_NO_SYNC=true`, and
 `UV_PYTHON_DOWNLOADS=never`. The play and lint recipes use the repository's

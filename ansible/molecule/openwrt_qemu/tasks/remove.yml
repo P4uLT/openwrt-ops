@@ -1,0 +1,66 @@
+---
+- name: Bind the controller context
+  ansible.builtin.include_tasks: controller.yml
+
+- name: Check whether this run has an ownership receipt
+  ansible.builtin.stat:
+    path: "{{ lab_receipt }}"
+    follow: false
+    get_checksum: false
+  register: lab_cleanup_receipt
+
+- name: Remove only this run's disposable guest
+  when: lab_cleanup_receipt.stat.exists
+  block:
+    - name: Load the private ownership receipt
+      ansible.builtin.include_tasks: receipt.yml
+
+    - name: Check the recorded QEMU PID
+      ansible.builtin.stat:
+        path: "/proc/{{ lab_owner.pid }}"
+        get_checksum: false
+      register: lab_process
+
+    - name: Stop QEMU only if its exact invocation still matches
+      when: lab_process.stat.exists
+      block:
+        - name: Check the live process identity before signalling
+          ansible.builtin.include_tasks: ownership.yml
+
+        - name: Terminate the owned QEMU process
+          # The console may not have reached a shell on failed create.
+          ansible.builtin.command:
+            argv: [/usr/bin/kill, -TERM, "{{ lab_owner.pid }}"]
+          changed_when: true
+
+    - name: Require the recorded PID to be gone
+      ansible.builtin.wait_for:
+        path: "/proc/{{ lab_owner.pid }}"
+        state: absent
+        timeout: 15
+
+    - name: Require the allocated listener to be gone
+      ansible.builtin.command:
+        argv: [/usr/bin/ss, -ltnH, "sport = :{{ lab_owner.port }}"]
+      register: lab_listener
+      changed_when: false
+      failed_when: lab_listener.rc != 0 or lab_listener.stdout | trim != ''
+
+    - name: Remove the private run disk and SSH files
+      # Ansible verifies state=absent; a removal error preserves the receipt.
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ lab_owner.disk }}"
+        - "{{ lab_identity }}"
+        - "{{ lab_identity }}.pub"
+        - "{{ lab_known_hosts }}"
+        - "{{ lab_ssh_config }}"
+        - "{{ lab_console_log }}"
+        - "{{ lab_guest_dir }}/serial-timeout.log"
+
+    - name: Forget the receipt only after process, listener and artifact removal
+      ansible.builtin.file:
+        path: "{{ lab_receipt }}"
+        state: absent

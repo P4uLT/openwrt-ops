@@ -1,0 +1,15 @@
+---
+# Prove the SSH session reached this invocation's guest (nonce identity).
+# Stock OpenWrt has no Python, so the read uses the collection's ucode
+# slurp module over the pinned SSH session.
+- name: Read the seeded nonce file over the pinned session
+  community.openwrt.slurp:
+    src: /root/.lab-nonce
+  register: lab_nonce_file
+  changed_when: false
+
+- name: Refuse a guest that is not this invocation's
+  ansible.builtin.assert:
+    that: lab_nonce_file.content | b64decode | trim == lab_owner.token
+    fail_msg: >-
+      Refusing a guest whose nonce does not match this invocation's token.

@@ -1,0 +1,20 @@
+---
+- name: Check that the persisted system state needs no changes
+  ansible.builtin.include_role:
+    name: openwrt_system_basics
+  vars:
+    openwrt_system_basics_desired: "{{ lab_desired }}"
+    openwrt_system_basics_mode: preview
+
+- name: Read the live kernel hostname and UTC offset
+  ansible.builtin.include_role:
+    name: openwrt_system_basics
+    tasks_from: runtime.yml
+
+- name: Require persistent values and the actual kernel hostname and UTC offset
+  ansible.builtin.assert:
+    that:
+      - openwrt_system_basics_plan.changes | length == 0
+      - openwrt_system_basics_state.pending == ''
+      - openwrt_system_basics_runtime.stdout.splitlines() == [lab_desired.hostname, '+0300']
+    quiet: true

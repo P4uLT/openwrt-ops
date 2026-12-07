@@ -1,0 +1,18 @@
+---
+- name: Bind the live fixture for convergence
+  ansible.builtin.import_playbook: bind.yml
+
+- name: Converge system settings on the disposable guest
+  hosts: lab-guest
+  gather_facts: false
+  vars_files: [vars/main.yml]
+  tasks:
+    - name: Require this invocation's nonce
+      ansible.builtin.include_tasks: tasks/identity.yml
+
+    - name: Apply the system basics role
+      ansible.builtin.include_role:
+        name: openwrt_system_basics
+      vars:
+        openwrt_system_basics_mode: apply
+        openwrt_system_basics_desired: "{{ lab_desired }}"

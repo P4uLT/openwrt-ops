@@ -1,9 +1,10 @@
 # Verify DHCP/DNS in a disposable OpenWrt lab
 
-Run this opt-in Molecule scenario to test native UCI and DNS with synthetic
-records. It accepts no router, custom inventory, or real backup. The
-[default controller checks](../../../ansible/README.md#check-tasks) do not
-need Molecule, Podman, or a cached lab image.
+This directory documents two opt-in Molecule scenarios: the Podman
+[DHCP/DNS lab](#run-the-offline-lab) and the [QEMU system-basics
+lab](#run-the-qemu-lab). Both accept no router, custom inventory, or real
+backup. The [default controller checks](../../../ansible/README.md#check-tasks)
+need neither Molecule nor a cached lab image.
 
 ## Prepare a rootless Linux controller
 
@@ -86,6 +87,68 @@ Phase playbooks include these task files. They are not separate entry points.
 | [`seed.yml`](../../../ansible/molecule/openwrt/tasks/seed.yml), [`read_native.yml`](../../../ansible/molecule/openwrt/tasks/read_native.yml), [`dns.yml`](../../../ansible/molecule/openwrt/tasks/dns.yml) | Prepare, apply, and verification load the seed when needed, read native state, and check DNS answers over loopback. |
 | [`plan.yml`](../../../ansible/molecule/openwrt/tasks/plan.yml), [`guard.yml`](../../../ansible/molecule/openwrt/tasks/guard.yml), [`apply.yml`](../../../ansible/molecule/openwrt/tasks/apply.yml), [`recover.yml`](../../../ansible/molecule/openwrt/tasks/recover.yml) | Convergence and verification plan and seal the typed changes, check the seal before apply, and classify recovery if apply fails. |
 | [`prove_recovery.yml`](../../../ansible/molecule/openwrt/tasks/prove_recovery.yml), [`prove_guard.yml`](../../../ansible/molecule/openwrt/tasks/prove_guard.yml), [`prove_conflict.yml`](../../../ansible/molecule/openwrt/tasks/prove_conflict.yml), [`prove_failed_apply.yml`](../../../ansible/molecule/openwrt/tasks/prove_failed_apply.yml), [`prove_unreachable.yml`](../../../ansible/molecule/openwrt/tasks/prove_unreachable.yml) | Verify runs the negative cases: stale and tampered plans, planner conflicts, post-commit restoration, missing preimage, and lost transport. |
+
+## Run the QEMU lab
+
+The QEMU scenario boots one official OpenWrt VM under KVM and tests the
+[system-basics role](../../../ansible/roles/openwrt_system_basics) end to
+end: converge, a second unchanged run, verification of the applied settings,
+a guest reboot, and owned cleanup.
+
+Prepare the same nonroot controller and pinned tools as the Podman lab.
+The QEMU scenario needs no extra Galaxy collection. It additionally requires:
+
+- a readable and writable `/dev/kvm` (there is no TCG fallback), and
+- `qemu-system-x86_64` on `PATH`.
+
+Retrieve the pinned image separately with owner approval, place it in a
+private directory, and export `QEMU_IMAGE_DIR`. The scenario never fetches
+implicitly; a missing image fails with setup instructions. Verify the pinned
+digest against the [image record](qemu-image.json) before use:
+
+```sh
+sha256sum "$QEMU_IMAGE_DIR/openwrt-25.12.6-x86-64-generic-squashfs-combined.img.gz"
+```
+
+Then run the gate from the repository root:
+
+```sh
+MISE_OFFLINE=1 QEMU_IMAGE_DIR="/path/to/private/qemu-manual" \
+  mise exec -- task ansible:lab-qemu
+```
+
+The scenario files live in
+[`ansible/molecule/openwrt_qemu/`](../../../ansible/molecule/openwrt_qemu/).
+They mirror the Podman scenario's lifecycle: preflight, image, launch,
+console bootstrap, SSH pinning, registration, and owned removal task files.
+`tasks/console.yml` seeds the guest over its serial console through
+`files/seed_console.py`; each command is a short, marker-checked shell line,
+and the script fails closed on a partial marker. Serial is used only for
+this one-shot bootstrap and the host-key read. All later traffic uses the
+pinned SSH session.
+
+## QEMU lab boundary and evidence
+
+- One disposable VM per run: nonroot KVM, one per-run raw disk, one
+  `user` netdev with `restrict=on,ipv6=off`, and a single
+  `127.0.0.1` host forward. No bridged or public listener, no shared host
+  files, no guest egress.
+- SSH is pinned, not trusted on first use: the dropbear host key is read
+  over the serial console before any connection, password and
+  root-password authentication are disabled, and the ephemeral client key is
+  the only credential. A per-run nonce file proves the session reaches this
+  invocation's guest.
+- Destroy proves ownership before it acts: the recorded process identity is
+  compared against the live process before any signal, and the listener,
+  disk, and key removals are checked before the receipt is forgotten.
+- The guest deliberately deviates from `--network none`: QEMU user
+  networking provides the loopback-forwarded SSH transport. `restrict=on`
+  is enforced by QEMU, not by a guest configuration.
+
+The scenario tests the pinned OpenWrt release and the system-basics role
+contract. It does not prove NTP synchronization (the role only preserves or
+stages explicit peers), full time-zone data (the image ships the POSIX
+fallback only), DHCP/DNS parity, or any router or Pi qualification.
 
 ## Scope of the evidence
 

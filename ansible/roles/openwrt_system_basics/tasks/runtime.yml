@@ -1,0 +1,15 @@
+---
+- name: Read the effective kernel hostname and UTC offset
+  community.openwrt.command:
+    cmd: set -e; cat /proc/sys/kernel/hostname; date +%z
+    uses_shell: true
+  register: openwrt_system_basics_runtime
+  changed_when: false
+  ignore_unreachable: true
+
+- name: Require a complete runtime read
+  ansible.builtin.assert:
+    that:
+      - openwrt_system_basics_runtime is not unreachable
+      - openwrt_system_basics_runtime.stdout.splitlines() | length == 2
+    quiet: true

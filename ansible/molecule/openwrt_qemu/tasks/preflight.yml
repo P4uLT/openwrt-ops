@@ -1,0 +1,133 @@
+---
+# Create-time preflight: nonroot controller, usable QEMU/KVM, private scratch,
+# cached pinned image, free space, and no receipt or artifact reuse.
+- name: Bind the controller context
+  ansible.builtin.include_tasks: controller.yml
+
+- name: Require absolute private paths and the pinned official image
+  ansible.builtin.assert:
+    that:
+      - lab_scratch is match('^/')
+      - lab_image_dir is match('^/')
+      - lab_image.release == lab_release
+      - lab_image.architecture == 'x86-64'
+      - lab_image.sha256 is match('^[a-f0-9]{64}$')
+      - lab_image.file is match('^openwrt-[a-z0-9.]+-x86-64-[a-z0-9.-]+[.]img[.]gz$')
+    fail_msg: Require absolute private paths and the pinned official image.
+
+- name: Find the controller's account home
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ lab_uids.results[0].stdout }}"
+
+- name: Bind the controller home directory
+  ansible.builtin.set_fact:
+    lab_home: "{{ (ansible_facts.getent_passwd.values() | first)[4] }}"
+
+- name: Resolve the QEMU emulator path
+  ansible.builtin.command:
+    argv: [/usr/bin/which, qemu-system-x86_64]
+  register: lab_qemu_which
+  changed_when: false
+  failed_when: lab_qemu_which.rc != 0
+
+- name: Require a readable and writable KVM device
+  # KVM is a hard precondition; there is no TCG fallback. `test` takes one
+  # unary operator per invocation, so readability and writability are
+  # checked separately and any failure fails the task.
+  ansible.builtin.command:
+    argv: [/usr/bin/test, "{{ item }}", "{{ lab_kvm_device }}"]
+  loop: [-r, -w]
+  changed_when: false
+
+- name: Set the resolved emulator fact
+  ansible.builtin.set_fact:
+    lab_qemu: "{{ lab_qemu_which.stdout | trim }}"
+
+- name: Inspect the private scratch directory
+  ansible.builtin.stat:
+    path: "{{ lab_scratch }}"
+    follow: false
+    get_checksum: false
+  register: lab_scratch_stat
+
+- name: Require only a private user-owned scratch directory
+  ansible.builtin.assert:
+    that:
+      - lab_scratch_stat.stat.isdir | default(false)
+      - lab_scratch_stat.stat.uid | int == lab_uid | int
+      - lab_scratch_stat.stat.mode is match('^0700$')
+    fail_msg: Require a private user-owned Molecule scratch directory.
+
+- name: Reserve the private guest scratch subdirectory
+  # Molecule keeps state.yml and inventory/ in the scratch itself, so the
+  # scenario owns this subdirectory instead of the whole scratch.
+  ansible.builtin.file:
+    path: "{{ lab_guest_dir }}"
+    state: directory
+    mode: '0700'
+
+- name: Refuse reuse of an existing receipt or guest artifact
+  ansible.builtin.find:
+    paths: ["{{ lab_guest_dir }}"]
+    hidden: true
+    file_type: any
+  register: lab_guest_entries
+  failed_when: lab_guest_entries.matched != 0
+
+- name: Require the locally cached pinned image
+  ansible.builtin.stat:
+    path: "{{ lab_image_gz }}"
+    follow: false
+    get_checksum: false
+  register: lab_image_stat
+
+- name: Refuse a missing image with explicit setup instructions
+  ansible.builtin.assert:
+    that: lab_image_stat.stat.isreg | default(false)
+    fail_msg: >-
+      The pinned image {{ lab_image.file }} is not present in QEMU_IMAGE_DIR.
+      Retrieve the official image separately with owner approval, place it in
+      a private directory, and export QEMU_IMAGE_DIR. This scenario never
+      fetches implicitly.
+
+- name: Verify the compressed image digest before any boot
+  ansible.builtin.command:
+    argv: [/usr/bin/sha256sum, "{{ lab_image_gz }}"]
+  register: lab_image_hash
+  changed_when: false
+  timeout: 300
+
+- name: Refuse an image whose digest does not match the pin
+  ansible.builtin.assert:
+    that: lab_image_hash.stdout.split() | first == lab_image.sha256
+    fail_msg: Refusing an image that does not match the pinned SHA-256.
+
+- name: Check free space for the per-run disk
+  ansible.builtin.command:
+    argv: [/usr/bin/df, -B1, --output=avail, "{{ lab_scratch }}"]
+  register: lab_free
+  changed_when: false
+
+- name: Refuse a scratch without room for the decompressed disk
+  ansible.builtin.assert:
+    that: (lab_free.stdout_lines | last | int) >= lab_disk_bytes
+    fail_msg: Require free space of at least the decompressed disk size.
+
+- name: Allocate the invocation token
+  ansible.builtin.set_fact:
+    lab_token: >-
+      {{ lookup('ansible.builtin.password', '/dev/null', length=16,
+      chars=['0123456789abcdef']) }}
+  no_log: true
+
+- name: Allocate a candidate loopback port from the token
+  ansible.builtin.set_fact:
+    lab_port: "{{ 20000 + (lab_token | int(base=16)) % 20000 }}"
+
+- name: Require the allocated port to be free
+  ansible.builtin.command:
+    argv: [/usr/bin/ss, -ltn, "sport = :{{ lab_port }}"]
+  register: lab_port_free
+  changed_when: false
+  failed_when: lab_port_free.stdout_lines | length > 1

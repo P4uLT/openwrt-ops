@@ -1,0 +1,32 @@
+---
+- name: Seed key-only SSH, nonce and network over the owned console
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_playbook_python }}"
+      - "{{ playbook_dir }}/files/seed_console.py"
+      - "{{ lab_pty }}"
+      - "{{ lab_token }}"
+      - "{{ lab_guest_dir }}/serial-timeout.log"
+      # Configure key-only Dropbear before the forwarded LAN becomes reachable.
+      - >-
+        umask 077; mkdir -p /etc/dropbear;
+        printf '%s\n' {{ lookup('ansible.builtin.file', lab_identity + '.pub') | quote }}
+        > /etc/dropbear/authorized_keys;
+        printf '%s\n' {{ lab_token }} > /root/.lab-nonce;
+        uci set 'dropbear.@dropbear[0].PasswordAuth=off';
+        uci set 'dropbear.@dropbear[0].RootPasswordAuth=off';
+        uci commit dropbear
+      - >-
+        ubus -t 20 wait_for network.interface.lan;
+        /etc/init.d/dropbear restart;
+        dropbearkey -y -f /etc/dropbear/dropbear_ed25519_host_key
+      - >-
+        uci set network.lan.proto=static;
+        uci set network.lan.ipaddr=10.0.2.15;
+        uci set network.lan.netmask=255.255.255.0;
+        uci -q delete network.lan.gateway || true;
+        uci -q delete network.lan.dns || true;
+        uci commit network;
+        /etc/init.d/network reload
+  register: lab_console
+  changed_when: true

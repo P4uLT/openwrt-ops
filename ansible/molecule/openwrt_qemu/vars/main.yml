@@ -1,0 +1,36 @@
+---
+# Private per-run scratch: unique, user-owned, mode 0700 (see taskfile env).
+lab_scratch: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}"
+# Molecule itself stores state.yml and inventory/ in the scratch, so the
+# scenario reserves a private guest subdirectory for its own artifacts and
+# only ever requires that subdirectory to be free of reuse.
+lab_guest_dir: "{{ lab_scratch }}/guest"
+# Operator-selected private directory holding the cached pinned image.
+# The scenario never fetches; a missing file fails with setup instructions.
+lab_image_dir: "{{ lookup('ansible.builtin.env', 'QEMU_IMAGE_DIR') }}"
+lab_fixture_dir: "{{ playbook_dir }}/../../../examples/ansible/lab"
+lab_image: >-
+  {{ lookup('ansible.builtin.file', lab_fixture_dir + '/qemu-image.json')
+  | from_json }}
+lab_image_gz: "{{ lab_image_dir }}/{{ lab_image.file }}"
+lab_receipt: "{{ lab_guest_dir }}/receipt.json"
+lab_known_hosts: "{{ lab_guest_dir }}/known_hosts"
+lab_ssh_config: "{{ lab_guest_dir }}/ssh_config"
+lab_identity: "{{ lab_guest_dir }}/lab_ed25519"
+lab_console_log: "{{ lab_guest_dir }}/qemu-console.log"
+lab_kvm_device: /dev/kvm
+lab_release: '25.12.6'
+lab_token_re: '^[a-f0-9]{16}$'
+# Public facts about the official OpenWrt 25.12.6 x86-64 generic squashfs
+# combined image, recorded from the bounded transport proof of 2026-12-07.
+# The raw disk is per-run and named with the invocation token.
+lab_disk_bytes: 126353408
+lab_disk_raw_sha256: bfbf868460d2898fca7832aeccb3d723929c98f4610746baf5fd6829f4f562f0
+# Synthetic desired state for the system-basics contract (never real values).
+# Etc/GMT-3 with the fixed POSIX rule <+03>-3 was proven on this image base.
+lab_desired:
+  hostname: qemu-lab
+  zonename: Etc/GMT-3
+  timezone: <+03>-3
+  ntp:
+    policy: preserve

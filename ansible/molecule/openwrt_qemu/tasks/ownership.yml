@@ -1,37 +1,41 @@
 ---
-# Bind the receipt PID to this invocation through /proc and compare the
-# exact allowlisted argv argument-by-argument against the live process.
-# Substring matching alone is never trusted at a destructive boundary.
-- name: Require the recorded PID to be alive
-  ansible.builtin.command:
-    argv: [/bin/sh, -c, "kill -0 '{{ lab_owner.pid }}'"]
+# Tie the receipt's PID to this run through /proc, then compare the
+# recorded command line argument by argument with the live process.
+# Substring matching alone is never trusted before anything is deleted.
+- name: Check the recorded PID is alive
+  # Native liveness probe, the same /proc idiom remove.yml uses before
+  # signalling: /proc carries an entry while the process lives. A PID
+  # reused by another process still passes here; the exact cmdline
+  # comparison below is what fails it.
+  ansible.builtin.stat:
+    path: "/proc/{{ lab_owner.pid }}"
+    get_checksum: false
   register: lab_owner_alive
-  changed_when: false
-  failed_when: false
 
-- name: Refuse a dead or stale recorded PID
+- name: Fail on a dead or stale recorded PID
   ansible.builtin.assert:
-    that: lab_owner_alive.rc == 0
+    that: lab_owner_alive.stat.exists
     fail_msg: >-
-      Refusing a receipt whose recorded PID is no longer alive. A dead
-      PID needs no ownership proof and must not be signalled.
+      This receipt's recorded PID is no longer alive. A dead PID needs
+      no ownership proof and must not be signalled.
 
-- name: Read the live argv of the recorded PID
-  ansible.builtin.command:
-    argv:
-      - /bin/sh
-      - -c
-      - "tr '\\0' '\\n' < /proc/{{ lab_owner.pid }}/cmdline"
+- name: Read the live command line of the recorded PID
+  # Shell is required: the input redirection reads the recorded PID's
+  # /proc cmdline, and tr turns the NUL separators into newlines for the
+  # exact comparison below.
+  ansible.builtin.shell:
+    cmd: tr '\0' '\n' < /proc/{{ lab_owner.pid }}/cmdline
   register: lab_proc_cmdline
   changed_when: false
 
-- name: Require the live argv to equal the receipt's exact allowlist
+- name: Check the live command line equals the receipt's recorded arguments
   # The launch wrapper /usr/bin/env is exec'd away, so the live process
-  # argv is exactly the receipt argv minus its first five wrapper entries.
+  # command line is exactly the receipt's command line minus its first
+  # five wrapper entries.
   ansible.builtin.assert:
     that:
       - lab_owner.argv | length > 5
       - lab_proc_cmdline.stdout.split('\n') == lab_owner.argv[5:]
     fail_msg: >-
-      Refusing a PID whose live /proc argv is not exactly the receipt's
-      allowlisted invocation.
+      The PID's live /proc command line is not exactly the receipt's
+      recorded arguments.

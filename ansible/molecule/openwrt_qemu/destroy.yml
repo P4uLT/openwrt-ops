@@ -1,7 +1,7 @@
 ---
 # Lifecycle destroy: one owned cleanup path per run. remove.yml is safe with
-# or without a receipt: it refuses on untrusted evidence, proves exact /proc
-# ownership before any signal, proves exact-PID absence, and removes the
+# or without a receipt: it fails on untrusted evidence, proves exact /proc
+# ownership before any signal, proves the exact PID is gone, and removes
 # owned disk only after no live process references it.
 - name: Destroy the disposable QEMU OpenWrt fixture
   hosts: localhost

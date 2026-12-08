@@ -1,17 +1,17 @@
 ---
-# Launch exactly one owned guest with the allowlisted argv and record the
-# invocation receipt. No -no-reboot: a guest reboot must not fake a QEMU exit.
-- name: Generate the ephemeral client identity
+# Launch exactly one guest with the fixed QEMU command line and write its
+# receipt. No -no-reboot: a guest reboot must not fake a QEMU exit.
+- name: Generate this run's SSH key
   ansible.builtin.command:
     argv: [/usr/bin/ssh-keygen, -t, ed25519, -N, '', -C, lab-guest, -q, -f, "{{ lab_identity }}"]
   changed_when: true
 
-- name: Build the exact allowlisted QEMU argv
-  # Every list item is exactly one argv argument: the shell launch below
-  # joins the quoted items with spaces, so an item containing a space
+- name: Build the exact QEMU command line
+  # Every list item is exactly one command-line argument: the shell launch
+  # below joins the quoted items with spaces, so an item containing a space
   # would reach QEMU as a single argument and be rejected. This list is
-  # also the receipt argv that ownership.yml compares against the live
-  # /proc cmdline.
+  # also the command line the receipt records, which ownership.yml compares
+  # against the live /proc cmdline.
   ansible.builtin.set_fact:
     lab_qemu_argv:
       - /usr/bin/env
@@ -40,10 +40,10 @@
       - -drive
       - "file={{ lab_disk }},format=raw,if=ide"
 
-- name: Launch the one owned guest detached
-  # Shell is required here for the output redirection and the PID capture;
-  # the argv is the fixed list above, and ownership.yml later proves the
-  # live /proc argv equals this exact invocation.
+- name: Launch the owned guest in the background
+  # Shell is required here for the output redirection and for capturing the
+  # process ID; the command line is the fixed list above, and ownership.yml
+  # later proves the live /proc cmdline equals that fixed list.
   ansible.builtin.shell:
     cmd: >-
       {{ lab_qemu_argv | map('quote') | join(' ') }}
@@ -51,13 +51,14 @@
   register: lab_launch
   changed_when: true
 
-- name: Record the launched guest PID
+- name: Remember the guest process ID
   ansible.builtin.set_fact:
     lab_pid: "{{ lab_launch.stdout | trim }}"
 
-- name: Record ownership immediately after the spawn
+- name: Write the receipt right after the launch
   # The receipt exists before any wait or bootstrap step, so a failed
-  # pty wait or bootstrap leaves the owned guest cleanable via rescue.
+  # serial-console wait or bootstrap leaves the owned guest cleanable via
+  # rescue.
   ansible.builtin.copy:
     dest: "{{ lab_receipt }}"
     content: >-
@@ -67,10 +68,10 @@
     mode: '0600'
   no_log: true
 
-- name: Wait for the console pty path in the launch log
+- name: Wait for the serial console path in the launch log
   # No pipeline: grep's own exit status is the task status. failed_when
   # stays false so an exhausted retry loop cannot pass silently; the
-  # assert below turns a missing pty line into a real failure.
+  # assert below turns a missing serial-console line into a real failure.
   ansible.builtin.command:
     argv:
       - /usr/bin/grep
@@ -85,14 +86,14 @@
   changed_when: false
   failed_when: false
 
-- name: Require the console pty path to have appeared
+- name: Check the serial console path appeared
   ansible.builtin.assert:
     that: lab_pty_line.rc == 0
     fail_msg: >-
-      The launch log never yielded the console pty path; the owned guest
-      is not presenting its serial console.
+      The launch log never yielded the serial console path; the owned guest
+      is not presenting its console.
 
-- name: Bind the owned console pty
+- name: Remember the serial console path
   ansible.builtin.set_fact:
     lab_pty: "{{ lab_pty_line.stdout | trim
                 | regex_replace('^char device redirected to ', '') }}"

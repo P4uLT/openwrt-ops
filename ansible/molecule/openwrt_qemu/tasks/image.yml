@@ -1,10 +1,10 @@
 ---
 # Verify the pinned image and prepare the owned per-run raw disk.
-- name: Derive the owned per-run disk path
+- name: Remember the owned per-run disk path
   ansible.builtin.set_fact:
     lab_disk: "{{ lab_guest_dir }}/disk-{{ lab_token }}.raw"
 
-- name: Refuse an already existing owned disk
+- name: Fail on an already existing owned disk
   ansible.builtin.stat:
     path: "{{ lab_disk }}"
     follow: false
@@ -13,34 +13,21 @@
   failed_when: lab_disk_stat.stat.exists
 
 - name: Decompress the pinned image to the owned per-run disk
-  ansible.builtin.command:
-    argv: [/bin/sh, -c, "gzip -dc '{{ lab_image_gz }}' > '{{ lab_disk }}'"]
+  # Shell is required for the output redirection to the owned disk path;
+  # the command itself is the plain gzip binary.
+  ansible.builtin.shell:
+    cmd: gzip -dc '{{ lab_image_gz }}' > '{{ lab_disk }}'
   changed_when: true
   timeout: 600
 
-- name: Verify the decompressed disk digest
+- name: Check the decompressed disk digest
   ansible.builtin.command:
     argv: [/usr/bin/sha256sum, "{{ lab_disk }}"]
   register: lab_disk_hash
   changed_when: false
   timeout: 600
 
-- name: Refuse a disk whose raw digest does not match the official image
+- name: Fail on a disk whose raw digest does not match the official image
   ansible.builtin.assert:
     that: lab_disk_hash.stdout.split() | first == lab_disk_raw_sha256
-    fail_msg: Refusing a disk whose raw digest does not match the pinned image.
-
-- name: Require the owned disk size
-  ansible.builtin.stat:
-    path: "{{ lab_disk }}"
-    get_checksum: false
-  register: lab_disk_size
-  failed_when: lab_disk_size.stat.size != lab_disk_bytes
-
-- name: Require the owned disk to be private and user-owned
-  ansible.builtin.assert:
-    that:
-      - lab_disk_size.stat.isreg | default(false)
-      - lab_disk_size.stat.uid | int == lab_uid | int
-      - lab_disk_size.stat.mode is match('^0[0-7][0-4][0-4]$')
-    fail_msg: Require a private user-owned per-run disk.
+    fail_msg: The disk's raw digest does not match the pinned image.

@@ -1,27 +1,27 @@
 ---
-# Load and validate the invocation ownership receipt. Never act on an
+# Load and check this run's ownership receipt. Never act on an
 # untrusted receipt; never kill by name.
-- name: Inspect the ownership receipt
+- name: Check the ownership receipt
   ansible.builtin.stat:
     path: "{{ lab_receipt }}"
     follow: false
     get_checksum: false
   register: lab_receipt_stat
 
-- name: Refuse an absent, symlinked, oversized or unowned receipt
+- name: Fail on an absent, symlinked, oversized or unowned receipt
   ansible.builtin.assert:
     that:
       - lab_receipt_stat.stat.isreg | default(false)
       - lab_receipt_stat.stat.uid | int == lab_uid | int
       - lab_receipt_stat.stat.size | int <= 8192
-    fail_msg: Refusing an absent, symlinked, oversized or unowned receipt.
+    fail_msg: The ownership receipt is absent, a symlink, oversized or not owned by this user.
 
 - name: Read the ownership evidence
   ansible.builtin.set_fact:
     lab_owner: "{{ lookup('ansible.builtin.file', lab_receipt) | from_json }}"
   no_log: true
 
-- name: Require complete ownership evidence
+- name: Check the ownership evidence is complete
   ansible.builtin.assert:
     that:
       - lab_owner.token is match(lab_token_re)
@@ -31,4 +31,4 @@
       - lab_owner.image_sha256 == lab_image.sha256
       - lab_owner.argv is sequence
       - lab_owner.argv is not string
-    fail_msg: Refusing incomplete or malformed ownership evidence.
+    fail_msg: The ownership evidence is incomplete or malformed.

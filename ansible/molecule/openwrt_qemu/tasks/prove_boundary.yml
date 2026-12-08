@@ -14,7 +14,7 @@
   register: lab_boot
   changed_when: false
 
-- name: Confirm loopback plus one NIC, static SLIRP address, no routes
+- name: Check lo plus one NIC, a static SLIRP address and no routes
   ansible.builtin.assert:
     that:
       - lab_boot.results[0].stdout.split() | sort == ['br-lan', 'eth0', 'lo']
@@ -34,7 +34,7 @@
     option: ipaddr
   register: lab_uci_read
 
-- name: Require the read-only UCI read to match the bootstrapped guest
+- name: Check the read-only UCI values match the bootstrapped guest
   ansible.builtin.assert:
     that:
       - not lab_uci_read.changed

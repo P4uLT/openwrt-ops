@@ -2,16 +2,16 @@
 # Register the singleton fixture host for the guest play. The controller
 # context is safe to rebind here so this file stays usable from every
 # phase; the private SSH pin files are already proven by pin.yml.
-- name: Bind the controller context
+- name: Remember the controller context
   ansible.builtin.include_tasks: controller.yml
 
-- name: Load the invocation ownership evidence
+- name: Load this run's ownership evidence
   ansible.builtin.include_tasks: receipt.yml
 
-- name: Verify the owned guest identity and boundary
+- name: Check the owned guest identity and boundary
   ansible.builtin.include_tasks: ownership.yml
 
-- name: Register only the invocation-owned fixture host
+- name: Register only this run's fixture host
   # The host name matches the SSH configuration's Host stanza, so the
   # pinned options always apply (the Task 0 inventory lesson).
   ansible.builtin.add_host:

@@ -1,14 +1,14 @@
 ---
 # Load and validate the invocation ownership receipt. Never act on an
 # untrusted receipt; never kill by name.
-- name: Inspect the ownership receipt
+- name: Check the ownership receipt
   ansible.builtin.stat:
     path: "{{ lab_receipt }}"
     follow: false
     get_checksum: false
   register: lab_receipt_stat
 
-- name: Refuse an absent, symlinked, oversized or unowned receipt
+- name: Fail on an absent, symlinked, oversized or unowned receipt
   ansible.builtin.assert:
     that:
       - lab_receipt_stat.stat.isreg | default(false)
@@ -21,7 +21,7 @@
     lab_owner: "{{ lookup('ansible.builtin.file', lab_receipt) | from_json }}"
   no_log: true
 
-- name: Require complete ownership evidence
+- name: Check the ownership evidence is complete
   ansible.builtin.assert:
     that:
       - lab_owner.token is match(lab_token_re)

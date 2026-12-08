@@ -8,7 +8,7 @@
   register: lab_nonce_file
   changed_when: false
 
-- name: Refuse a guest that is not this invocation's
+- name: Fail on a guest that is not this run's
   ansible.builtin.assert:
     that: lab_nonce_file.content | b64decode | trim == lab_owner.token
     fail_msg: >-

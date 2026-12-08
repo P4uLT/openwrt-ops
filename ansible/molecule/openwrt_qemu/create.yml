@@ -7,10 +7,10 @@
   tasks:
     # Preflight also allocates the invocation token and the loopback port
     # and refuses scratch reuse; there is no second allocation path.
-    - name: Require safe QEMU, user and paths
+    - name: Check QEMU, the user and the paths are safe
       ansible.builtin.include_tasks: tasks/preflight.yml
 
-    - name: Verify the pinned image and prepare the owned disk
+    - name: Check the pinned image and prepare the owned disk
       ansible.builtin.include_tasks: tasks/image.yml
 
     - name: Launch, bootstrap, pin and register the one owned guest
@@ -24,17 +24,17 @@
         - name: Pin the console-read host key and SSH configuration
           ansible.builtin.include_tasks: tasks/pin.yml
 
-        - name: Register the invocation-owned guest host
+        - name: Register this run's guest host
           ansible.builtin.include_tasks: tasks/register.yml
       rescue:
-        - name: Clean up a failed owned invocation by its receipt only
+        - name: Clean up a failed run by its receipt only
           ansible.builtin.include_tasks: tasks/remove.yml
 
         - name: Keep the failed creation result
           ansible.builtin.fail:
             msg: "Strict QEMU guest qualification failed at {{ ansible_failed_task.name }}."
 
-- name: Verify the bootstrapped guest identity and boundary
+- name: Check the bootstrapped guest identity and boundary
   hosts: lab-guest
   gather_facts: false
   vars_files: [vars/main.yml]
@@ -46,5 +46,5 @@
     - name: Prove the per-run nonce identity
       ansible.builtin.include_tasks: tasks/prove_identity.yml
 
-    - name: Prove the loopback-only boundary and the bootstrapped LAN state
+    - name: Prove the network isolation and the bootstrapped LAN state
       ansible.builtin.include_tasks: tasks/prove_boundary.yml

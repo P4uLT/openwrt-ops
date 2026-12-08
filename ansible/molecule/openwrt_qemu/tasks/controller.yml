@@ -8,13 +8,13 @@
   register: lab_uids
   changed_when: false
 
-- name: Refuse root or a changed effective user
+- name: Fail on root or a changed effective user
   ansible.builtin.assert:
     that:
       - lab_uids.results[0].stdout | int > 0
       - lab_uids.results[0].stdout == lab_uids.results[1].stdout
     fail_msg: Require a nonroot controller account.
 
-- name: Bind controller context to the local account
+- name: Remember the controller context for the local account
   ansible.builtin.set_fact:
     lab_uid: "{{ lab_uids.results[0].stdout }}"

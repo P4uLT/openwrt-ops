@@ -34,7 +34,7 @@
         ConnectTimeout 10
     mode: '0600'
 
-- name: Require the pinned files to be private and user-owned
+- name: Check the pinned files are private and user-owned
   ansible.builtin.stat:
     path: "{{ item }}"
     follow: false
@@ -42,7 +42,7 @@
   loop: ["{{ lab_known_hosts }}", "{{ lab_ssh_config }}", "{{ lab_identity }}"]
   register: lab_pin_files
 
-- name: Refuse a pin or identity that is not private
+- name: Fail on a pin or identity that is not private
   ansible.builtin.assert:
     that:
       - item.stat.isreg | default(false)

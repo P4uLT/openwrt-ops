@@ -11,7 +11,7 @@
     name: openwrt_system_basics
     tasks_from: runtime.yml
 
-- name: Require persistent values and the actual kernel hostname and UTC offset
+- name: Check the persistent values and the live kernel hostname and UTC offset
   ansible.builtin.assert:
     that:
       - openwrt_system_basics_plan.changes | length == 0

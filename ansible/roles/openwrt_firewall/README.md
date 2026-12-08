@@ -6,12 +6,12 @@ Configure OpenWrt firewall zones and forwarding policies.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `openwrt_firewall_lan_input` | `"ACCEPT"` | LAN input policy |
-| `openwrt_firewall_lan_output` | `"ACCEPT"` | LAN output policy |
-| `openwrt_firewall_lan_forward` | `"ACCEPT"` | LAN forward policy |
-| `openwrt_firewall_wan_input` | `"REJECT"` | WAN input policy |
-| `openwrt_firewall_wan_output` | `"ACCEPT"` | WAN output policy |
-| `openwrt_firewall_wan_forward` | `"REJECT"` | WAN forward policy |
+| `openwrt_firewall_lan_input` | `"ACCEPT"` | Policy for traffic destined to the router from LAN |
+| `openwrt_firewall_lan_output` | `"ACCEPT"` | Policy for traffic from the router to LAN |
+| `openwrt_firewall_lan_forward` | `"ACCEPT"` | Policy for traffic forwarded between LAN and other zones |
+| `openwrt_firewall_wan_input` | `"REJECT"` | Policy for traffic destined to the router from WAN |
+| `openwrt_firewall_wan_output` | `"ACCEPT"` | Policy for traffic from the router to WAN |
+| `openwrt_firewall_wan_forward` | `"REJECT"` | Policy for traffic forwarded between WAN and other zones |
 
 ## Example
 
@@ -24,6 +24,10 @@ Configure OpenWrt firewall zones and forwarding policies.
     openwrt_firewall_wan_forward: "REJECT"
 ```
 
-## Handler
+## Notes
 
-This role commits changes and reloads the firewall only when settings change.
+- Valid policies: `ACCEPT`, `REJECT`, `DROP`
+- Default configuration is secure: WAN input and forward are rejected
+- Changing WAN input to `ACCEPT` exposes the router to the internet
+- This role only configures zone policies; detailed rules require additional configuration
+- Changes are committed and the firewall is reloaded only when settings change

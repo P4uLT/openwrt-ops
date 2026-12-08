@@ -1,6 +1,7 @@
 # openwrt_dhcp
 
-Configure OpenWrt DHCP server and DNS settings using dnsmasq.
+Configure the OpenWrt LAN DHCP server and static host reservations through
+dnsmasq. DNS forwarding is not implemented yet.
 
 ## Variables
 
@@ -10,7 +11,6 @@ Configure OpenWrt DHCP server and DNS settings using dnsmasq.
 | `openwrt_dhcp_lan_start` | `100` | DHCP pool start offset (relative to LAN IP) |
 | `openwrt_dhcp_lan_limit` | `150` | Maximum number of DHCP leases |
 | `openwrt_dhcp_lan_leasetime` | `"12h"` | DHCP lease duration |
-| `openwrt_dhcp_dns_forwarding` | `"1.1.1.1"` | DNS forwarder for upstream queries |
 | `openwrt_dhcp_static_hosts` | `[]` | List of static host reservations (see format below) |
 
 ## Static hosts format
@@ -35,13 +35,14 @@ openwrt_dhcp_static_hosts:
     openwrt_dhcp_lan_start: 100
     openwrt_dhcp_lan_limit: 150
     openwrt_dhcp_static_hosts:
-      - name: "pi3b-klipper"
-        ip: "10.116.146.220"
-        mac: "B8:27:EB:C0:CD:17"
+      - name: "printer"
+        ip: "192.0.2.20"
+        mac: "02:00:00:00:00:0a"
 ```
 
 ## Notes
 
-- DHCP pool addresses are calculated as: `LAN_IP + start` to `LAN_IP + start + limit`
+- `start` and `limit` are offsets inside the LAN subnet, not absolute addresses
+- Each static host becomes one `config host` section, matched by its name
 - Static hosts require the device's MAC address in `AA:BB:CC:DD:EE:FF` format
 - Changes are committed and dnsmasq is restarted only when settings change

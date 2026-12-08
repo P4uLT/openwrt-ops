@@ -28,14 +28,17 @@
   when: openwrt_dhcp_lan_enabled
   notify: Commit and reload dhcp
 
+# One `config host` section per lease, matched by its name. An empty list
+# simply iterates zero times, so no extra `when` guard is needed.
 - name: Configure static hosts
   community.openwrt.uci:
     config: dhcp
-    section: host
-    option: "{{ item.name }}"
-    values:
-      - ip="{{ item.ip }}"
-      - mac="{{ item.mac }}"
+    command: ensure
+    type: host
+    name: "{{ item.name }}"
+    value:
+      name: "{{ item.name }}"
+      ip: "{{ item.ip }}"
+      mac: "{{ item.mac }}"
   loop: "{{ openwrt_dhcp_static_hosts }}"
-  when: openwrt_dhcp_static_hosts | length > 0
   notify: Commit and reload dhcp

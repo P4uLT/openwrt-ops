@@ -25,13 +25,13 @@
     value: "{{ openwrt_system_timezone_rule }}"
   notify: Commit and reload system
 
+# No `when` on this task: setting the flag to false must still write '0'.
 - name: Enable or disable NTP
   community.openwrt.uci:
     config: system
     section: ntp
     option: enabled
     value: "{{ openwrt_system_ntp_enabled | ternary('1', '0') }}"
-  when: openwrt_system_ntp_enabled
   notify: Commit and reload system
 
 - name: Configure NTP servers

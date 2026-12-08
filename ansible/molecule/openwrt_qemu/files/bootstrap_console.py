@@ -1,4 +1,4 @@
-"""Seed one disposable guest over its serial PTY, then print its host key."""
+"""Bootstrap one disposable guest over its serial PTY, then print its host key."""
 
 import os
 import re
@@ -37,7 +37,7 @@ def main(pty, nonce, trace, *steps):
         prompt = re.compile(rb"(?m)^Please press Enter to activate this console\.\r?\n")
         read_until(fd, prompt, 60, trace)
         # askfirst reads buffered stdin before exec'ing ash. Send Enter
-        # on its own, then wait for ash before sending the seed.
+        # on its own, then wait for ash before sending the steps.
         phase = "shell prompt"
         shell = re.compile(rb"(?m)^root@[^:\r\n]+:[^\r\n]*# ")
         os.write(fd, b"\r\n")
@@ -48,12 +48,12 @@ def main(pty, nonce, trace, *steps):
             read_until(fd, shell, 12, trace)
         keys = []
         for number, step in enumerate(steps, 1):
-            phase = f"seed step {number}"
+            phase = f"bootstrap step {number}"
             marker = f"LAB_{nonce}_{number}:"
             command = f"( set -e; {step.strip()} ); printf '\\n{marker}%s\\n' \"$?\"\r".encode()
             # BusyBox ash on this image truncates interactive lines at 510 bytes.
             if len(command) > 500 or b"\n" in command:
-                raise RuntimeError("console seed step must fit on one short shell line")
+                raise RuntimeError("console bootstrap step must fit on one short shell line")
             if os.write(fd, command) != len(command):
                 raise RuntimeError("short write to serial PTY")
             # An echo or a fragment at the end of a read is not completion.
@@ -61,7 +61,7 @@ def main(pty, nonce, trace, *steps):
             result, output = read_until(fd, done, 30, trace)
             if result[1] != b"0":
                 trace.write_bytes(output[-8192:])
-                raise RuntimeError(f"guest seed returned {result[1].decode()}")
+                raise RuntimeError(f"guest bootstrap returned {result[1].decode()}")
             keys += re.findall(rb"(?m)^(ssh-ed25519 [A-Za-z0-9+/=]+)(?: [^\r\n]*)?\r?\n", output[:result.start()])
         if len(keys) != 1:
             raise RuntimeError("guest did not print exactly one ed25519 host key")

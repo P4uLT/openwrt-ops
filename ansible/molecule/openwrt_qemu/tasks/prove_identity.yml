@@ -2,7 +2,7 @@
 # Prove the SSH session reached this invocation's guest (nonce identity).
 # Stock OpenWrt has no Python, so the read uses the collection's ucode
 # slurp module over the pinned SSH session.
-- name: Read the seeded nonce file over the pinned session
+- name: Read the per-run nonce file over the pinned session
   community.openwrt.slurp:
     src: /root/.lab-nonce
   register: lab_nonce_file

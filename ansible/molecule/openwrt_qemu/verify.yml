@@ -8,10 +8,10 @@
   vars_files: [vars/main.yml]
   tasks:
     - name: Require this invocation's nonce before rebooting it
-      ansible.builtin.include_tasks: tasks/identity.yml
+      ansible.builtin.include_tasks: tasks/prove_identity.yml
 
     - name: Read and verify the applied settings
-      ansible.builtin.include_tasks: tasks/verify_system.yml
+      ansible.builtin.include_tasks: tasks/verify_settings.yml
 
     - name: Save the persisted state before reboot
       ansible.builtin.set_fact:
@@ -34,7 +34,7 @@
         timeout: 90
 
     - name: Require this invocation's nonce again
-      ansible.builtin.include_tasks: tasks/identity.yml
+      ansible.builtin.include_tasks: tasks/prove_identity.yml
 
     - name: Read the new kernel boot ID
       community.openwrt.command:
@@ -48,7 +48,7 @@
         quiet: true
 
     - name: Verify the new boot applied the persistent settings
-      ansible.builtin.include_tasks: tasks/verify_system.yml
+      ansible.builtin.include_tasks: tasks/verify_settings.yml
 
     - name: Require the exact persisted state and preserved NTP after reboot
       ansible.builtin.assert:

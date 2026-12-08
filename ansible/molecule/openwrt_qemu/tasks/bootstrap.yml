@@ -1,9 +1,9 @@
 ---
-- name: Seed key-only SSH, nonce and network over the owned console
+- name: Bootstrap key-only SSH, nonce and network over the owned console
   ansible.builtin.command:
     argv:
       - "{{ ansible_playbook_python }}"
-      - "{{ playbook_dir }}/files/seed_console.py"
+      - "{{ playbook_dir }}/files/bootstrap_console.py"
       - "{{ lab_pty }}"
       - "{{ lab_token }}"
       - "{{ lab_guest_dir }}/serial-timeout.log"

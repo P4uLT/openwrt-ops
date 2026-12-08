@@ -30,8 +30,8 @@ evidence that a failed run would fake.
   networking provides the loopback-forwarded SSH transport. `restrict=on`
   is enforced by QEMU, not by a guest configuration.
 
-The serial console is bootstrap-only: one-shot seeding through
-`files/seed_console.py` and the host-key read. All later traffic uses the
+The serial console is bootstrap-only: one-shot configuration through
+`files/bootstrap_console.py` and the host-key read. All later traffic uses the
 pinned SSH session.
 
 ## Podman guest boundary and evidence

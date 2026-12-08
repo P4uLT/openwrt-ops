@@ -8,7 +8,7 @@
   vars_files: [vars/main.yml]
   tasks:
     - name: Require this invocation's nonce
-      ansible.builtin.include_tasks: tasks/identity.yml
+      ansible.builtin.include_tasks: tasks/prove_identity.yml
 
     - name: Apply the system basics role
       ansible.builtin.include_role:

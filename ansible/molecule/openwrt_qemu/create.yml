@@ -19,7 +19,7 @@
           ansible.builtin.include_tasks: tasks/launch.yml
 
         - name: Bootstrap the guest over the console and read the host key
-          ansible.builtin.include_tasks: tasks/console.yml
+          ansible.builtin.include_tasks: tasks/bootstrap.yml
 
         - name: Pin the console-read host key and SSH configuration
           ansible.builtin.include_tasks: tasks/pin.yml
@@ -43,8 +43,8 @@
       community.openwrt.wait_for_connection:
         timeout: 45
 
-    - name: Prove the seeded nonce identity
-      ansible.builtin.include_tasks: tasks/identity.yml
+    - name: Prove the per-run nonce identity
+      ansible.builtin.include_tasks: tasks/prove_identity.yml
 
     - name: Read native interfaces, routes and release
       # Stock OpenWrt has no Python; the collection's ucode command module
@@ -72,7 +72,7 @@
           The guest does not present the expected loopback-only SLIRP
           boundary and release.
 
-    - name: Read the seeded LAN address through the native UCI module
+    - name: Read the bootstrapped LAN address through the native UCI module
       community.openwrt.uci:
         command: get
         config: network
@@ -80,11 +80,11 @@
         option: ipaddr
       register: lab_uci_read
 
-    - name: Require the read-only UCI read to match the seeded guest
+    - name: Require the read-only UCI read to match the bootstrapped guest
       ansible.builtin.assert:
         that:
           - not lab_uci_read.changed
           - lab_uci_read.result | trim == '10.0.2.15'
         fail_msg: >-
-          The native UCI module read does not match the guest's seeded
+          The native UCI module read does not match the guest's bootstrapped
           LAN address.

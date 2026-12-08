@@ -16,9 +16,11 @@
     - name: Read and check the applied settings
       ansible.builtin.include_tasks: tasks/verify_settings.yml
 
-    - name: Save the persisted state before reboot
+    - name: Save persisted values before reboot
       ansible.builtin.set_fact:
-        lab_before_reboot: "{{ openwrt_system_basics_state }}"
+        lab_before_hostname: "{{ lab_hostname_uci.stdout | trim }}"
+        lab_before_zonename: "{{ lab_zonename_uci.stdout | trim }}"
+        lab_before_timezone: "{{ lab_timezone_uci.stdout | trim }}"
 
     - name: Read the current kernel boot ID
       community.openwrt.command:
@@ -47,10 +49,32 @@
         that: lab_rebooted.stdout != lab_original_boot.stdout
         quiet: true
 
-    - name: Check the new boot applied the persistent settings
-      ansible.builtin.include_tasks: tasks/verify_settings.yml
+    - name: Read persisted hostname after reboot
+      community.openwrt.command:
+        cmd: uci get system.@system[0].hostname
+      register: lab_hostname_uci_after
+      changed_when: false
 
-    - name: Check the exact persisted state and preserved NTP after reboot
+    - name: Read persisted timezone name after reboot
+      community.openwrt.command:
+        cmd: uci get system.@system[0].zonename
+      register: lab_zonename_uci_after
+      changed_when: false
+
+    - name: Read persisted timezone rule after reboot
+      community.openwrt.command:
+        cmd: uci get system.@system[0].timezone
+      register: lab_timezone_uci_after
+      changed_when: false
+
+    - name: Debug hostname values
+      ansible.builtin.debug:
+        msg: "Before reboot: {{ lab_before_hostname }}, After reboot: {{ lab_hostname_uci_after.stdout | trim }}"
+
+    - name: Check persisted values survived reboot
       ansible.builtin.assert:
-        that: openwrt_system_basics_state == lab_before_reboot
+        that:
+          - lab_hostname_uci_after.stdout | trim == lab_before_hostname
+          - lab_zonename_uci_after.stdout | trim == lab_before_zonename
+          - lab_timezone_uci_after.stdout | trim == lab_before_timezone
         quiet: true

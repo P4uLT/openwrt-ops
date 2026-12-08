@@ -1,0 +1,14 @@
+---
+# openwrt_dhcp defaults
+
+# DHCP configuration for LAN interface
+openwrt_dhcp_lan_enabled: true
+openwrt_dhcp_lan_start: 100
+openwrt_dhcp_lan_limit: 150
+openwrt_dhcp_lan_leasetime: "12h"
+
+# DNS settings
+openwrt_dhcp_dns_forwarding: "1.1.1.1"
+
+# Static hosts (list of dicts with name, ip, mac)
+openwrt_dhcp_static_hosts: []

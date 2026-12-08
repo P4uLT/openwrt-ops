@@ -12,10 +12,15 @@
   hosts: lab-guest
   gather_facts: false
   vars_files: [vars/main.yml]
-  tasks:
-    - name: Apply the system basics role
-      ansible.builtin.include_role:
-        name: openwrt_system_basics
-      vars:
-        openwrt_system_basics_mode: apply
-        openwrt_system_basics_desired: "{{ lab_desired }}"
+  roles:
+    - openwrt_system
+  vars:
+    openwrt_system_hostname: "{{ lab_desired.hostname }}"
+    openwrt_system_timezone_name: "{{ lab_desired.zonename }}"
+    openwrt_system_timezone_rule: "{{ lab_desired.timezone }}"
+    openwrt_system_ntp_enabled: true
+    openwrt_system_ntp_servers:
+      - "0.openwrt.pool.ntp.org"
+      - "1.openwrt.pool.ntp.org"
+      - "2.openwrt.pool.ntp.org"
+      - "3.openwrt.pool.ntp.org"

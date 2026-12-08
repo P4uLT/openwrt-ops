@@ -1,0 +1,14 @@
+---
+# openwrt_network handlers
+
+- name: Commit network configuration
+  community.openwrt.uci:
+    config: network
+    command: commit
+  listen: Commit and reload network
+
+- name: Reload network service
+  community.openwrt.service:
+    name: network
+    state: reloaded
+  listen: Commit and reload network

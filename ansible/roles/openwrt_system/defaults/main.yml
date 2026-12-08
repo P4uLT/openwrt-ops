@@ -1,0 +1,17 @@
+---
+# openwrt_system defaults
+
+# System hostname
+openwrt_system_hostname: "OpenWrt"
+
+# Timezone configuration
+openwrt_system_timezone_name: "UTC"
+openwrt_system_timezone_rule: "UTC"
+
+# NTP configuration
+openwrt_system_ntp_enabled: true
+openwrt_system_ntp_servers:
+  - "0.openwrt.pool.ntp.org"
+  - "1.openwrt.pool.ntp.org"
+  - "2.openwrt.pool.ntp.org"
+  - "3.openwrt.pool.ntp.org"

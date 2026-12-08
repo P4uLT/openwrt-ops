@@ -1,0 +1,30 @@
+---
+# openwrt_bgp - Configure BGP routing with bird2
+
+- name: Check if bird2 config exists
+  ansible.builtin.stat:
+    path: /etc/bird/bird.conf
+  register: openwrt_bgp_config_file
+
+- name: Fail if bird2 not installed
+  ansible.builtin.fail:
+    msg: "bird2 package not installed. Install bird2 before using this role."
+  when: not openwrt_bgp_config_file.stat.exists
+
+- name: Configure BGP router ID
+  community.openwrt.uci:
+    config: bird
+    section: bird
+    option: router_id
+    value: "{{ openwrt_bgp_router_id }}"
+  when: openwrt_bgp_enabled and openwrt_bgp_router_id
+  notify: Commit and reload bird
+
+- name: Configure BGP AS number
+  community.openwrt.uci:
+    config: bird
+    section: bird
+    option: local_as
+    value: "{{ openwrt_bgp_as_number }}"
+  when: openwrt_bgp_enabled
+  notify: Commit and reload bird

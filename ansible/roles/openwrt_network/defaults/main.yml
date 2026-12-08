@@ -1,0 +1,16 @@
+---
+# openwrt_network defaults
+
+# LAN interface
+openwrt_network_lan_ip: "192.168.1.1"
+openwrt_network_lan_netmask: "255.255.255.0"
+openwrt_network_lan_protocol: "static"
+
+# WAN interface
+openwrt_network_wan_protocol: "dhcp"
+
+# WAN6 interface (IPv6)
+openwrt_network_wan6_protocol: "dhcpv6"
+
+# Global settings
+openwrt_network_globals_ula_prefix: ""

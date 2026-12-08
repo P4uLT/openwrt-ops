@@ -1,0 +1,44 @@
+---
+# openwrt_system - Configure system settings
+
+- name: Set hostname
+  community.openwrt.uci:
+    config: system
+    section: "@system[0]"
+    option: hostname
+    value: "{{ openwrt_system_hostname }}"
+  notify: Commit and reload system
+
+- name: Set timezone name
+  community.openwrt.uci:
+    config: system
+    section: "@system[0]"
+    option: zonename
+    value: "{{ openwrt_system_timezone_name }}"
+  notify: Commit and reload system
+
+- name: Set timezone rule
+  community.openwrt.uci:
+    config: system
+    section: "@system[0]"
+    option: timezone
+    value: "{{ openwrt_system_timezone_rule }}"
+  notify: Commit and reload system
+
+- name: Enable or disable NTP
+  community.openwrt.uci:
+    config: system
+    section: ntp
+    option: enabled
+    value: "{{ openwrt_system_ntp_enabled | ternary('1', '0') }}"
+  when: openwrt_system_ntp_enabled
+  notify: Commit and reload system
+
+- name: Configure NTP servers
+  community.openwrt.uci:
+    config: system
+    section: ntp
+    option: server
+    value: "{{ openwrt_system_ntp_servers }}"
+  when: openwrt_system_ntp_enabled
+  notify: Commit and reload system

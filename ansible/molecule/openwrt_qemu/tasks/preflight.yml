@@ -41,8 +41,8 @@
     lab_qemu: "{{ lab_qemu_which.stdout | trim }}"
 
 - name: Check the KVM device is readable and writable
-  # KVM is a hard precondition; there is no TCG fallback. `test` takes one
-  # unary operator per invocation, so readability and writability are
+  # KVM is a hard precondition; there is no TCG fallback. `test` accepts
+  # only one unary operator at a time, so readability and writability are
   # checked separately and any failure fails the task.
   ansible.builtin.command:
     argv: [/usr/bin/test, "{{ item }}", "{{ lab_kvm_device }}"]

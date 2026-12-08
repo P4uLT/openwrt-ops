@@ -1,5 +1,5 @@
 ---
-# Bind the controller context once for every entry point: the create
+# Remember the controller context once for every entry point: the create
 # preflight and the standalone destroy path both include this file.
 - name: Read real and effective controller UIDs
   ansible.builtin.command:
@@ -13,7 +13,7 @@
     that:
       - lab_uids.results[0].stdout | int > 0
       - lab_uids.results[0].stdout == lab_uids.results[1].stdout
-    fail_msg: Require a nonroot controller account.
+    fail_msg: The controller must run as a normal user, not as root.
 
 - name: Remember the controller context for the local account
   ansible.builtin.set_fact:

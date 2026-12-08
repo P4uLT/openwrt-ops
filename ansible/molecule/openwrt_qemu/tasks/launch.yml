@@ -43,7 +43,7 @@
 - name: Launch the owned guest in the background
   # Shell is required here for the output redirection and for capturing the
   # process ID; the command line is the fixed list above, and ownership.yml
-  # later proves the live /proc cmdline equals this exact invocation.
+  # later proves the live /proc cmdline equals that fixed list.
   ansible.builtin.shell:
     cmd: >-
       {{ lab_qemu_argv | map('quote') | join(' ') }}

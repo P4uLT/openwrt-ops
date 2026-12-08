@@ -1,5 +1,5 @@
 ---
-# Prove the loopback-only network boundary and the bootstrapped LAN state.
+# Prove the network isolation and the bootstrapped LAN state.
 - name: Read native interfaces, routes and release
   # Stock OpenWrt has no Python; the collection's ucode command module
   # keeps every guest read Python-free.
@@ -23,8 +23,8 @@
       - lab_boot.results[3].stdout | trim == ''
       - ("DISTRIB_RELEASE='" + lab_release + "'") in lab_boot.results[4].stdout
     fail_msg: >-
-      The guest does not present the expected loopback-only SLIRP
-      boundary and release.
+      The guest's interfaces, SLIRP address, routes or release are not
+      as expected.
 
 - name: Read the bootstrapped LAN address through the native UCI module
   community.openwrt.uci:

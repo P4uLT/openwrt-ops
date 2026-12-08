@@ -1,6 +1,6 @@
 ---
 # Register the singleton fixture host for the guest play. The controller
-# context is safe to rebind here so this file stays usable from every
+# context is safe to set again here so this file stays usable from every
 # phase; the private SSH pin files are already proven by pin.yml.
 - name: Remember the controller context
   ansible.builtin.include_tasks: controller.yml

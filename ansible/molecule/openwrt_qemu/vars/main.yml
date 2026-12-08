@@ -23,7 +23,7 @@ lab_release: '25.12.6'
 lab_token_re: '^[a-f0-9]{16}$'
 # Public facts about the official OpenWrt 25.12.6 x86-64 generic squashfs
 # combined image, recorded from the bounded transport proof of 2026-12-07.
-# The raw disk is per-run and named with the invocation token.
+# The raw disk is per-run and named with this run's token.
 lab_disk_bytes: 126353408
 lab_disk_raw_sha256: bfbf868460d2898fca7832aeccb3d723929c98f4610746baf5fd6829f4f562f0
 # Synthetic desired state for the system-basics contract (never real values).

@@ -29,7 +29,7 @@ def read_until(fd, pattern, seconds, trace=None):
 
 def main(pty, nonce, trace, *steps):
     if not re.fullmatch(r"/dev/pts/\d+", pty) or not re.fullmatch(r"[0-9a-f]{16}", nonce):
-        raise ValueError("invalid QEMU PTY or invocation nonce")
+        raise ValueError("invalid QEMU PTY or nonce")
     fd = os.open(pty, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
     trace = Path(trace)
     phase = "boot prompt"

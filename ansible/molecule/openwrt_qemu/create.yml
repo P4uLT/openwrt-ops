@@ -5,8 +5,8 @@
   gather_facts: false
   vars_files: [vars/main.yml]
   tasks:
-    # Preflight also allocates the invocation token and the loopback port
-    # and refuses scratch reuse; there is no second allocation path.
+    # Preflight also picks this run's token and port, and fails when old
+    # run files are still present; nothing else in this file picks them.
     - name: Check QEMU, the user and the paths are safe
       ansible.builtin.include_tasks: tasks/preflight.yml
 

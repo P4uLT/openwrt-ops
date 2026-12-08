@@ -30,4 +30,4 @@
 - name: Fail on a disk whose raw digest does not match the official image
   ansible.builtin.assert:
     that: lab_disk_hash.stdout.split() | first == lab_disk_raw_sha256
-    fail_msg: Refusing a disk whose raw digest does not match the pinned image.
+    fail_msg: The disk's raw digest does not match the pinned image.

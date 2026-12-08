@@ -121,18 +121,18 @@
     that: (lab_free.stdout_lines | last | int) >= lab_disk_bytes
     fail_msg: The work directory must have at least {{ lab_disk_bytes }} bytes free.
 
-- name: Generate a random label for this run
-  # A random 16-character hex label for this run: it names the disk, drives
+- name: Generate a random token for this run
+  # A random 16-character hex token for this run: it names the disk, drives
   # the port choice, and later proves identity inside the guest. no_log
-  # keeps it out of the logs; it is a run label, not a secret.
+  # keeps it out of the logs; it is a run token, not a secret.
   ansible.builtin.set_fact:
     lab_token: >-
       {{ lookup('ansible.builtin.password', '/dev/null', length=16,
       chars=['0123456789abcdef']) }}
   no_log: true
 
-- name: Pick a candidate port from the label
-  # One deterministic candidate per label keeps concurrent runs apart most
+- name: Pick a candidate port from the token
+  # One deterministic candidate per token keeps concurrent runs apart most
   # of the time; the check below proves the port is actually free.
   ansible.builtin.set_fact:
     lab_port: "{{ 20000 + (lab_token | int(base=16)) % 20000 }}"

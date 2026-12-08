@@ -1,7 +1,7 @@
 ---
-# Private per-run scratch: unique, user-owned, mode 0700 (see taskfile env).
+# Private per-run work directory: unique, user-owned, mode 0700 (see taskfile env).
 lab_work_dir: "{{ lookup('ansible.builtin.env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}"
-# Molecule itself stores state.yml and inventory/ in the scratch, so the
+# Molecule itself stores state.yml and inventory/ in the work directory, so the
 # scenario reserves a private guest subdirectory for its own artifacts and
 # only ever requires that subdirectory to be free of reuse.
 lab_guest_dir: "{{ lab_work_dir }}/guest"

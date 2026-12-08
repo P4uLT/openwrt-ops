@@ -60,10 +60,12 @@ scripts. Do not copy the seed edit to a router.
 ## Scope of the evidence
 
 The QEMU scenario tests the pinned OpenWrt release and the
-[system-basics role](../../../ansible/roles/openwrt_system_basics/README.md)
-contract. It does not prove NTP synchronization (the role only preserves or
-stages explicit peers), full time-zone data (the image ships the POSIX
-fallback only), DHCP/DNS parity, or any router or Pi qualification.
+[openwrt_system role](../../../ansible/roles/openwrt_system/README.md).
+It proves the hostname and timezone reach both UCI and the running kernel,
+and survive a guest reboot. It does not prove NTP synchronization (the guest
+has no upstream NTP reachability under its loopback-only boundary), full
+time-zone data (the image ships the POSIX fallback only), the network, DHCP,
+firewall, wireless, or BGP roles, or any router or Pi qualification.
 
 The Podman scenario tests the pinned native userspace path and local DNS.
 It does not qualify ujail confinement, DHCP leases, routing, firewall

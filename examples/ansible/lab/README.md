@@ -32,9 +32,10 @@ mise exec -- task ansible:lab-deps
 ## Run the QEMU lab
 
 The QEMU scenario boots one official OpenWrt VM under KVM and tests the
-[system-basics role](../../../ansible/roles/openwrt_system_basics/README.md)
+[openwrt_system role](../../../ansible/roles/openwrt_system/README.md)
 end to end: converge, a second unchanged run, verification of the applied
-settings, a guest reboot, and owned cleanup.
+settings, a guest reboot, and owned cleanup. It is the only role with a guest
+proof; the other tracked roles have none yet.
 
 It needs no extra Galaxy collection, and additionally requires:
 

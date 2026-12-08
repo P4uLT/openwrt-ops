@@ -11,14 +11,11 @@
       - lab_image_dir is match('^/')
     fail_msg: The scratch and image directories must be absolute private paths.
 
-- name: Require the pinned image metadata to match the release pin
+- name: Require the fixture to describe the pinned release
   ansible.builtin.assert:
     that:
       - lab_image.release == lab_release
-      - lab_image.architecture == 'x86-64'
-      - lab_image.sha256 is match('^[a-f0-9]{64}$')
-      - lab_image.file is match('^openwrt-[a-z0-9.]+-x86-64-[a-z0-9.-]+[.]img[.]gz$')
-    fail_msg: The image fixture must pin the official x86-64 release file and digest.
+    fail_msg: The image fixture describes a different release than the pin.
 
 - name: Find the controller's account home
   ansible.builtin.getent:

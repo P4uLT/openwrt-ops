@@ -1,0 +1,14 @@
+---
+# openwrt_system handlers
+
+- name: Commit system configuration
+  community.openwrt.uci:
+    config: system
+    command: commit
+  listen: Commit and reload system
+
+- name: Reload system settings
+  community.openwrt.service:
+    name: system
+    state: reloaded
+  listen: Commit and reload system

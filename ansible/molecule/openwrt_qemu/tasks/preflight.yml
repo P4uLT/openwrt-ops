@@ -1,0 +1,147 @@
+---
+# Create-time checks before the guest exists: a non-root controller, private
+# absolute paths, usable QEMU/KVM, an empty private work directory, the
+# cached pinned image and its digest, free disk space, and a free port.
+# Controller = the account running Molecule. Work directory = Molecule's
+# per-run private folder (variable lab_work_dir, mode 0700).
+- name: Check the controller is not root
+  ansible.builtin.include_tasks: controller.yml
+
+- name: Check the work and image directories are absolute paths
+  ansible.builtin.assert:
+    that:
+      - lab_work_dir is match('^/')
+      - lab_image_dir is match('^/')
+    fail_msg: The work and image directories must be absolute paths.
+
+- name: Check the image description matches the pinned release
+  ansible.builtin.assert:
+    that:
+      - lab_image.release == lab_release
+    fail_msg: The image description does not match the pinned release.
+
+- name: Find the controller's home directory
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ lab_uids.results[0].stdout }}"
+
+- name: Remember the controller's home directory
+  ansible.builtin.set_fact:
+    lab_home: "{{ (ansible_facts.getent_passwd.values() | first)[4] }}"
+
+- name: Find the QEMU program path
+  ansible.builtin.command:
+    argv: [/usr/bin/which, qemu-system-x86_64]
+  register: lab_qemu_which
+  changed_when: false
+  failed_when: lab_qemu_which.rc != 0
+
+- name: Remember the QEMU program path
+  ansible.builtin.set_fact:
+    lab_qemu: "{{ lab_qemu_which.stdout | trim }}"
+
+- name: Check the KVM device is readable and writable
+  # KVM is a hard precondition; there is no TCG fallback. `test` accepts
+  # only one unary operator at a time, so readability and writability are
+  # checked separately and any failure fails the task.
+  ansible.builtin.command:
+    argv: [/usr/bin/test, "{{ item }}", "{{ lab_kvm_device }}"]
+  loop: [-r, -w]
+  changed_when: false
+
+- name: Read the work directory's ownership and permissions
+  ansible.builtin.stat:
+    path: "{{ lab_work_dir }}"
+    follow: false
+    get_checksum: false
+  register: lab_work_dir_stat
+
+- name: Check the work directory is yours and private
+  ansible.builtin.assert:
+    that:
+      - lab_work_dir_stat.stat.isdir | default(false)
+      - lab_work_dir_stat.stat.uid | int == lab_uid | int
+      - lab_work_dir_stat.stat.mode is match('^0700$')
+    fail_msg: The work directory must be yours and private (mode 0700).
+
+- name: Create the guest directory for this run
+  # Molecule keeps state.yml and inventory/ in the work directory itself, so
+  # the scenario owns this subdirectory instead of the whole directory.
+  ansible.builtin.file:
+    path: "{{ lab_guest_dir }}"
+    state: directory
+    mode: '0700'
+
+- name: Check the guest directory is empty
+  ansible.builtin.find:
+    paths: ["{{ lab_guest_dir }}"]
+    hidden: true
+    file_type: any
+  register: lab_guest_entries
+  failed_when: lab_guest_entries.matched != 0
+
+- name: Check the pinned image file is present
+  ansible.builtin.stat:
+    path: "{{ lab_image_gz }}"
+    follow: false
+    get_checksum: false
+  register: lab_image_stat
+
+- name: Fail with setup steps when the image is missing
+  ansible.builtin.assert:
+    that: lab_image_stat.stat.isreg | default(false)
+    fail_msg: >-
+      The pinned image {{ lab_image.file }} is not present in QEMU_IMAGE_DIR.
+      Retrieve the official image separately with owner approval, place it in
+      a private directory, and export QEMU_IMAGE_DIR. This scenario never
+      downloads the image by itself.
+
+- name: Check the image file digest before booting
+  ansible.builtin.command:
+    argv: [/usr/bin/sha256sum, "{{ lab_image_gz }}"]
+  register: lab_image_hash
+  changed_when: false
+  timeout: 300
+
+- name: Check the image digest matches the pin
+  ansible.builtin.assert:
+    that: lab_image_hash.stdout.split() | first == lab_image.sha256
+    fail_msg: The image digest does not match the pinned SHA-256.
+
+- name: Read the free space in the work directory
+  # -B1 --output=avail prints only the available bytes on the work
+  # directory's filesystem; the next check compares them with the disk.
+  ansible.builtin.command:
+    argv: [/usr/bin/df, -B1, --output=avail, "{{ lab_work_dir }}"]
+  register: lab_free
+  changed_when: false
+
+- name: Check there is room for the disk
+  ansible.builtin.assert:
+    that: (lab_free.stdout_lines | last | int) >= lab_disk_bytes
+    fail_msg: The work directory must have at least {{ lab_disk_bytes }} bytes free.
+
+- name: Generate a random token for this run
+  # A random 16-character hex token for this run: it names the disk, drives
+  # the port choice, and later proves identity inside the guest. no_log
+  # keeps it out of the logs; it is a run token, not a secret.
+  ansible.builtin.set_fact:
+    lab_token: >-
+      {{ lookup('ansible.builtin.password', '/dev/null', length=16,
+      chars=['0123456789abcdef']) }}
+  no_log: true
+
+- name: Pick a candidate port from the token
+  # One deterministic candidate per token keeps concurrent runs apart most
+  # of the time; the check below proves the port is actually free.
+  ansible.builtin.set_fact:
+    lab_port: "{{ 20000 + (lab_token | int(base=16)) % 20000 }}"
+
+- name: Check the chosen port is free
+  # ss always prints its header line, so more than one output line means
+  # something already listens on the candidate port.
+  ansible.builtin.command:
+    argv: [/usr/bin/ss, -ltn, "sport = :{{ lab_port }}"]
+  register: lab_port_free
+  changed_when: false
+  failed_when: lab_port_free.stdout_lines | length > 1

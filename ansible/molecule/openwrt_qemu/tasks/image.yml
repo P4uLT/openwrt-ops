@@ -1,0 +1,33 @@
+---
+# Verify the pinned image and prepare the owned per-run raw disk.
+- name: Remember the owned per-run disk path
+  ansible.builtin.set_fact:
+    lab_disk: "{{ lab_guest_dir }}/disk-{{ lab_token }}.raw"
+
+- name: Fail on an already existing owned disk
+  ansible.builtin.stat:
+    path: "{{ lab_disk }}"
+    follow: false
+    get_checksum: false
+  register: lab_disk_stat
+  failed_when: lab_disk_stat.stat.exists
+
+- name: Decompress the pinned image to the owned per-run disk
+  # Shell is required for the output redirection to the owned disk path;
+  # the command itself is the plain gzip binary.
+  ansible.builtin.shell:
+    cmd: gzip -dc '{{ lab_image_gz }}' > '{{ lab_disk }}'
+  changed_when: true
+  timeout: 600
+
+- name: Check the decompressed disk digest
+  ansible.builtin.command:
+    argv: [/usr/bin/sha256sum, "{{ lab_disk }}"]
+  register: lab_disk_hash
+  changed_when: false
+  timeout: 600
+
+- name: Fail on a disk whose raw digest does not match the official image
+  ansible.builtin.assert:
+    that: lab_disk_hash.stdout.split() | first == lab_disk_raw_sha256
+    fail_msg: The disk's raw digest does not match the pinned image.

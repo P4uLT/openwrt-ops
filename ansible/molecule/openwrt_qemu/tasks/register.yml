@@ -1,0 +1,26 @@
+---
+# Register the singleton fixture host for the guest play.
+- name: Remember the controller context
+  ansible.builtin.include_tasks: controller.yml
+
+- name: Load this run's ownership evidence
+  ansible.builtin.include_tasks: receipt.yml
+
+- name: Check the owned guest identity and boundary
+  ansible.builtin.include_tasks: ownership.yml
+
+- name: Register only this run's fixture host
+  ansible.builtin.add_host:
+    name: lab-guest
+    ansible_connection: ssh
+    ansible_host: 127.0.0.1
+    ansible_port: "{{ lab_owner.port }}"
+    ansible_user: root
+    ansible_ssh_common_args: >-
+      -o StrictHostKeyChecking=accept-new
+      -o UserKnownHostsFile=/dev/null
+      -i {{ lab_identity }}
+      -o IdentitiesOnly=yes
+    ansible_become: false
+    lab_owner: "{{ lab_owner }}"
+  changed_when: false

@@ -1,0 +1,20 @@
+---
+# Remember the controller context once for every entry point: the create
+# preflight and the standalone destroy path both include this file.
+- name: Read real and effective controller UIDs
+  ansible.builtin.command:
+    argv: [/usr/bin/id, "{{ item }}"]
+  loop: [-ru, -u]
+  register: lab_uids
+  changed_when: false
+
+- name: Fail on root or a changed effective user
+  ansible.builtin.assert:
+    that:
+      - lab_uids.results[0].stdout | int > 0
+      - lab_uids.results[0].stdout == lab_uids.results[1].stdout
+    fail_msg: The controller must run as a normal user, not as root.
+
+- name: Remember the controller context for the local account
+  ansible.builtin.set_fact:
+    lab_uid: "{{ lab_uids.results[0].stdout }}"

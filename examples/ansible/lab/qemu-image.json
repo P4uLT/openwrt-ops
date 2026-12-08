@@ -1,0 +1,7 @@
+{
+  "file": "openwrt-25.12.6-x86-64-generic-squashfs-combined.img.gz",
+  "source_url": "https://downloads.openwrt.org/releases/25.12.6/targets/x86/64/openwrt-25.12.6-x86-64-generic-squashfs-combined.img.gz",
+  "sha256": "56cf27d6f76aa582eea4c5ea18bc5f76065df48e87bf3d84e1dec82ab7f7ead4",
+  "release": "25.12.6",
+  "architecture": "x86-64"
+}

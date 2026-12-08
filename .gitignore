@@ -17,4 +17,8 @@
 
 # Local planning and agent files
 /docs/superpowers/
+/.pi/
 CLAUDE.local.md
+
+# Generated Python bytecode
+__pycache__/

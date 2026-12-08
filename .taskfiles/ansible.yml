@@ -84,6 +84,9 @@ tasks:
       - >-
         uv run python -I -B -m unittest discover -s tests
         -p test_controller.py -v
+      - >-
+        uv run python -I -B -m unittest discover -s tests
+        -p test_system_basics.py -v
 
   lab-lint:
     desc: Lint the native Molecule playbooks and fixture role
@@ -106,6 +109,38 @@ tasks:
       MOLECULE_EPHEMERAL_DIRECTORY="$(mktemp -d "$PWD/.venv/openwrt.XXXXXXXX")"
       UV_OFFLINE=true UV_FROZEN=true UV_NO_SYNC=true UV_PYTHON_DOWNLOADS=never
       uv run --group lab molecule test --scenario-name openwrt
+
+  lab-qemu-lint:
+    desc: Lint the QEMU scenario and system basics role
+    deps: [check-installed]
+    env: *offline
+    cmd: >-
+      ANSIBLE_CONFIG="$PWD/ansible.cfg"
+      ANSIBLE_ROLES_PATH="$PWD/roles"
+      ANSIBLE_INVENTORY="$PWD/../examples/ansible/inventory.yml"
+      uv run ansible-lint molecule/openwrt_qemu roles/openwrt_system_basics
+
+  lab-qemu:
+    desc: Test OpenWrt system settings in a disposable QEMU guest (opt-in)
+    deps: [check-installed, lab-qemu-lint]
+    preconditions:
+      - sh: test -x .venv/bin/molecule
+        msg: Run mise exec -- task ansible:lab-deps first.
+      - sh: test -r /dev/kvm && test -w /dev/kvm
+        msg: Require a readable and writable /dev/kvm; there is no TCG fallback.
+      - sh: test -n "$QEMU_IMAGE_DIR" && test -d "$QEMU_IMAGE_DIR"
+        msg: >-
+          Export QEMU_IMAGE_DIR to the private directory holding the cached
+          pinned image; the scenario never fetches implicitly.
+    cmd: >-
+      env -i PATH="$PATH" LANG=C.UTF-8
+      HOME="$(/usr/bin/getent passwd "$(/usr/bin/id -u)"| /usr/bin/cut -d: -f6)"
+      XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR"
+      ANSIBLE_CONFIG="$PWD/ansible.cfg" ANSIBLE_HOME="$PWD/.venv/.ansible"
+      QEMU_IMAGE_DIR="$QEMU_IMAGE_DIR"
+      MOLECULE_EPHEMERAL_DIRECTORY="$(mktemp -d "$PWD/.venv/qemu.XXXXXXXX")"
+      UV_OFFLINE=true UV_FROZEN=true UV_NO_SYNC=true UV_PYTHON_DOWNLOADS=never
+      uv run --group lab molecule test --scenario-name openwrt_qemu
 
   check-lab-installed:
     internal: true

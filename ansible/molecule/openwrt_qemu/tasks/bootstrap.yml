@@ -1,0 +1,25 @@
+---
+- name: Configure guest network and SSH key over the serial console
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_playbook_python }}"
+      - "{{ playbook_dir }}/files/bootstrap_console.py"
+      - "{{ lab_pty }}"
+      - "{{ lab_guest_dir }}/serial-timeout.log"
+      # Inject the controller's SSH key and configure the guest IP.
+      - >-
+        umask 077; mkdir -p /etc/dropbear;
+        printf '%s\n' {{ lookup('ansible.builtin.file', lab_identity + '.pub') | quote }}
+        > /etc/dropbear/authorized_keys;
+        /etc/init.d/dropbear restart
+      - >-
+        uci set network.lan.proto=static;
+        uci set network.lan.ipaddr=10.0.2.15;
+        uci set network.lan.netmask=255.255.255.0;
+        uci -q delete network.lan.gateway || true;
+        uci -q delete network.lan.dns || true;
+        uci commit network;
+        /etc/init.d/network reload || true;
+        sleep 2; sync
+  register: lab_console
+  changed_when: true

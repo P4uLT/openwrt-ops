@@ -1,0 +1,32 @@
+---
+- name: Create the disposable QEMU OpenWrt fixture
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files: [vars/main.yml]
+  tasks:
+    # Preflight also picks this run's token and port, and fails when old
+    # run files are still present; nothing else in this file picks them.
+    - name: Check QEMU, the user and the paths are safe
+      ansible.builtin.include_tasks: tasks/preflight.yml
+
+    - name: Check the pinned image and prepare the owned disk
+      ansible.builtin.include_tasks: tasks/image.yml
+
+    - name: Launch, bootstrap and register the one owned guest
+      block:
+        - name: Launch the owned guest and record the receipt
+          ansible.builtin.include_tasks: tasks/launch.yml
+
+        - name: Configure the guest network and SSH key over the console
+          ansible.builtin.include_tasks: tasks/bootstrap.yml
+
+        - name: Register this run's guest host
+          ansible.builtin.include_tasks: tasks/register.yml
+      rescue:
+        - name: Clean up a failed run by its receipt only
+          ansible.builtin.include_tasks: tasks/remove.yml
+
+        - name: Keep the failed creation result
+          ansible.builtin.fail:
+            msg: "QEMU guest creation failed at {{ ansible_failed_task.name }}."

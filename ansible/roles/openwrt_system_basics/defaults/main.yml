@@ -1,0 +1,11 @@
+---
+# Role contract for the guarded system-basics options.
+# preview: read-only plan report; apply: guarded staging, one commit, and
+# the single explicit native reload. No reload on no-op or preview.
+openwrt_system_basics_mode: preview
+# Required desired state (synthetic in the lab): hostname, zonename,
+# timezone, and the ntp policy per the planner contract.
+openwrt_system_basics_desired: {}
+# Optional sealed baseline. When non-empty, apply refuses a committed
+# /etc/config/system hash that differs from it before any write.
+openwrt_system_basics_expected_raw: ''

@@ -6,11 +6,11 @@ Configure OpenWrt system settings: hostname, timezone, and NTP synchronization.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `openwrt_system_hostname` | `"OpenWrt"` | System hostname (max 63 characters, DNS label format) |
+| `openwrt_system_hostname` | `"OpenWrt"` | System hostname. The kernel caps it at 63 characters; the role does not check length or format |
 | `openwrt_system_timezone_name` | `"UTC"` | Timezone name (e.g., `"Europe/Paris"`, `"America/New_York"`) |
 | `openwrt_system_timezone_rule` | `"UTC"` | POSIX timezone rule (e.g., `"CET-1CEST,M3.5.0,M10.5.0/3"`) |
 | `openwrt_system_ntp_enabled` | `true` | Enable or disable NTP client |
-| `openwrt_system_ntp_servers` | `[pool servers]` | List of NTP server hostnames or IP addresses |
+| `openwrt_system_ntp_servers` | four `*.openwrt.pool.ntp.org` hosts | NTP server hostnames or IP addresses |
 
 ## Example
 
@@ -30,6 +30,6 @@ Configure OpenWrt system settings: hostname, timezone, and NTP synchronization.
 
 ## Notes
 
-- The timezone rule must match the timezone name (e.g., `Europe/Paris` → `CET-1CEST,...`)
+- The role writes both timezone values as given. The rule must still match the name (e.g., `Europe/Paris` → `CET-1CEST,...`); nothing checks that pair
 - NTP servers are configured in the `system.ntp` section
 - Changes are committed and the system service is reloaded only when settings change

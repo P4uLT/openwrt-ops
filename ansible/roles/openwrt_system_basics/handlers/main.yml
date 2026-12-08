@@ -1,8 +1,0 @@
----
-- name: Reload native OpenWrt system settings
-  community.openwrt.command:
-    cmd: /etc/init.d/system reload
-  register: openwrt_system_basics_reload
-  changed_when: true
-  ignore_errors: true # The caller checks the result and enters recovery on failure.
-  ignore_unreachable: true

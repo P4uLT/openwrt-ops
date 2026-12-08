@@ -5,14 +5,9 @@
 openwrt_wireless_country: "FR"
 openwrt_wireless_disabled: false
 
-# Radio 0 (2.4GHz)
+# Radio 0 (2.4GHz). The role configures radio0 only; a second radio is not
+# implemented, so no radio1 variables are offered.
 openwrt_wireless_radio0_enabled: true
 openwrt_wireless_radio0_ssid: "OpenWrt"
 openwrt_wireless_radio0_mode: "ap"
 openwrt_wireless_radio0_channel: "auto"
-
-# Radio 1 (5GHz)
-openwrt_wireless_radio1_enabled: false
-openwrt_wireless_radio1_ssid: "OpenWrt-5G"
-openwrt_wireless_radio1_mode: "ap"
-openwrt_wireless_radio1_channel: "auto"

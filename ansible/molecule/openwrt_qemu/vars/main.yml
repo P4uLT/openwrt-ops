@@ -24,11 +24,10 @@ lab_token_re: '^[a-f0-9]{16}$'
 # The raw disk is per-run and named with this run's token.
 lab_disk_bytes: 126353408
 lab_disk_raw_sha256: bfbf868460d2898fca7832aeccb3d723929c98f4610746baf5fd6829f4f562f0
-# Synthetic desired state for the system-basics contract (never real values).
+# Synthetic desired state for the system role (never real values).
 # Etc/GMT-3 with the fixed POSIX rule <+03>-3 was proven on this image base.
+# The NTP options come from the role defaults, not from this mapping.
 lab_desired:
   hostname: qemu-lab
   zonename: Etc/GMT-3
   timezone: <+03>-3
-  ntp:
-    policy: preserve

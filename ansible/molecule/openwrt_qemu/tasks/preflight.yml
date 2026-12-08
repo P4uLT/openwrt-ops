@@ -3,14 +3,14 @@
 # absolute paths, usable QEMU/KVM, an empty private work directory, the
 # cached pinned image and its digest, free disk space, and a free port.
 # Controller = the account running Molecule. Work directory = Molecule's
-# per-run private folder (variable lab_scratch, mode 0700).
+# per-run private folder (variable lab_work_dir, mode 0700).
 - name: Check the controller is not root
   ansible.builtin.include_tasks: controller.yml
 
 - name: Check the work and image directories are absolute paths
   ansible.builtin.assert:
     that:
-      - lab_scratch is match('^/')
+      - lab_work_dir is match('^/')
       - lab_image_dir is match('^/')
     fail_msg: The work and image directories must be absolute paths.
 
@@ -51,17 +51,17 @@
 
 - name: Read the work directory's ownership and permissions
   ansible.builtin.stat:
-    path: "{{ lab_scratch }}"
+    path: "{{ lab_work_dir }}"
     follow: false
     get_checksum: false
-  register: lab_scratch_stat
+  register: lab_work_dir_stat
 
 - name: Check the work directory is yours and private
   ansible.builtin.assert:
     that:
-      - lab_scratch_stat.stat.isdir | default(false)
-      - lab_scratch_stat.stat.uid | int == lab_uid | int
-      - lab_scratch_stat.stat.mode is match('^0700$')
+      - lab_work_dir_stat.stat.isdir | default(false)
+      - lab_work_dir_stat.stat.uid | int == lab_uid | int
+      - lab_work_dir_stat.stat.mode is match('^0700$')
     fail_msg: The work directory must be yours and private (mode 0700).
 
 - name: Create the guest directory for this run
@@ -112,7 +112,7 @@
   # -B1 --output=avail prints only the available bytes on the work
   # directory's filesystem; the next check compares them with the disk.
   ansible.builtin.command:
-    argv: [/usr/bin/df, -B1, --output=avail, "{{ lab_scratch }}"]
+    argv: [/usr/bin/df, -B1, --output=avail, "{{ lab_work_dir }}"]
   register: lab_free
   changed_when: false
 

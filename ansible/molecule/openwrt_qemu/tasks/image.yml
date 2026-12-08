@@ -13,8 +13,10 @@
   failed_when: lab_disk_stat.stat.exists
 
 - name: Decompress the pinned image to the owned per-run disk
-  ansible.builtin.command:
-    argv: [/bin/sh, -c, "gzip -dc '{{ lab_image_gz }}' > '{{ lab_disk }}'"]
+  # Shell is required for the output redirection to the owned disk path;
+  # the command itself is the plain gzip binary.
+  ansible.builtin.shell:
+    cmd: gzip -dc '{{ lab_image_gz }}' > '{{ lab_disk }}'
   changed_when: true
   timeout: 600
 

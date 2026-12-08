@@ -2,9 +2,11 @@
 # Bind the receipt PID to this invocation through /proc and compare the
 # exact allowlisted argv argument-by-argument against the live process.
 # Substring matching alone is never trusted at a destructive boundary.
-- name: Require the recorded PID to be alive
-  ansible.builtin.command:
-    argv: [/bin/sh, -c, "kill -0 '{{ lab_owner.pid }}'"]
+- name: Require the recorded PID to be alive  # noqa: command-instead-of-shell
+  # Shell is required: kill -0 uses the shell's builtin kill, so the probe
+  # assumes no kill binary path on the controller.
+  ansible.builtin.shell:
+    cmd: kill -0 '{{ lab_owner.pid }}'
   register: lab_owner_alive
   changed_when: false
   failed_when: false
@@ -17,11 +19,11 @@
       PID needs no ownership proof and must not be signalled.
 
 - name: Read the live argv of the recorded PID
-  ansible.builtin.command:
-    argv:
-      - /bin/sh
-      - -c
-      - "tr '\\0' '\\n' < /proc/{{ lab_owner.pid }}/cmdline"
+  # Shell is required: the input redirection reads the recorded PID's
+  # /proc cmdline, and tr turns the NUL separators into newlines for the
+  # exact comparison below.
+  ansible.builtin.shell:
+    cmd: tr '\0' '\n' < /proc/{{ lab_owner.pid }}/cmdline
   register: lab_proc_cmdline
   changed_when: false
 

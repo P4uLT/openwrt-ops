@@ -1,0 +1,47 @@
+---
+# openwrt_wireless - Configure wireless interfaces
+
+- name: Set wireless country
+  community.openwrt.uci:
+    config: wireless
+    section: radio0
+    option: country
+    value: "{{ openwrt_wireless_country }}"
+  when: openwrt_wireless_radio0_enabled
+  notify: Commit and reload wireless
+
+- name: Enable or disable wireless
+  community.openwrt.uci:
+    config: wireless
+    section: radio0
+    option: disabled
+    value: "{{ openwrt_wireless_disabled | ternary('1', '0') }}"
+  notify: Commit and reload wireless
+
+- name: Set radio0 SSID
+  community.openwrt.uci:
+    config: wireless
+    section: radio0
+    option: ssid
+    value: "{{ openwrt_wireless_radio0_ssid }}"
+  when: openwrt_wireless_radio0_enabled
+  notify: Commit and reload wireless
+
+- name: Set radio0 mode
+  community.openwrt.uci:
+    config: wireless
+    section: radio0
+    option: mode
+    value: "{{ openwrt_wireless_radio0_mode }}"
+  when: openwrt_wireless_radio0_enabled
+  notify: Commit and reload wireless
+
+- name: Set radio0 channel
+  community.openwrt.uci:
+    config: wireless
+    section: radio0
+    option: channel
+    value: "{{ openwrt_wireless_radio0_channel }}"
+  when: openwrt_wireless_radio0_enabled
+  notify: Commit and reload wireless
+

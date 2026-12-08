@@ -1,0 +1,13 @@
+---
+galaxy_info:
+  author: p4ult
+  description: Configure OpenWrt firewall zones and policies
+  license: MIT
+  min_ansible_version: "2.12"
+  platforms:
+    - name: OpenWrt
+      versions:
+        - all
+
+dependencies: []
+

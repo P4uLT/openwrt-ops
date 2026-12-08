@@ -12,3 +12,4 @@
     name: dnsmasq
     state: restarted
   listen: Commit and reload dhcp
+

@@ -1,0 +1,15 @@
+---
+# openwrt_firewall handlers
+
+- name: Commit firewall configuration
+  community.openwrt.uci:
+    config: firewall
+    command: commit
+  listen: Commit and reload firewall
+
+- name: Reload firewall service
+  community.openwrt.service:
+    name: firewall
+    state: reloaded
+  listen: Commit and reload firewall
+

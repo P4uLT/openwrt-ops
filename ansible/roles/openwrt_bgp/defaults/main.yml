@@ -11,3 +11,4 @@ openwrt_bgp_neighbors: []
 
 # BGP networks to advertise
 openwrt_bgp_networks: []
+

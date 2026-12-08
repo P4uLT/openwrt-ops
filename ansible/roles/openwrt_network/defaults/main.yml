@@ -14,3 +14,4 @@ openwrt_network_wan6_protocol: "dhcpv6"
 
 # Global settings
 openwrt_network_globals_ula_prefix: ""
+

@@ -1,17 +1,17 @@
 # openwrt_network
 
-Configure OpenWrt network interfaces: LAN, WAN, and WAN6.
+Configure OpenWrt network interfaces: LAN, WAN, and WAN6 (IPv6).
 
 ## Variables
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `openwrt_network_lan_ip` | `"192.168.1.1"` | LAN IP address |
-| `openwrt_network_lan_netmask` | `"255.255.255.0"` | LAN netmask |
-| `openwrt_network_lan_protocol` | `"static"` | LAN protocol (static/dhcp) |
-| `openwrt_network_wan_protocol` | `"dhcp"` | WAN protocol (dhcp/static/pppoe) |
-| `openwrt_network_wan6_protocol` | `""` | WAN6 protocol (dhcpv6), empty to skip |
-| `openwrt_network_globals_ula_prefix` | `""` | IPv6 ULA prefix, empty to skip |
+| `openwrt_network_lan_ip` | `"192.168.1.1"` | LAN interface IPv4 address |
+| `openwrt_network_lan_netmask` | `"255.255.255.0"` | LAN subnet mask |
+| `openwrt_network_lan_protocol` | `"static"` | LAN protocol: `static` or `dhcp` |
+| `openwrt_network_wan_protocol` | `"dhcp"` | WAN protocol: `dhcp`, `static`, or `pppoe` |
+| `openwrt_network_wan6_protocol` | `""` | WAN6 protocol (e.g., `dhcpv6`); empty to skip |
+| `openwrt_network_globals_ula_prefix` | `""` | IPv6 ULA prefix (e.g., `fd12:3456:789a::1/64`); empty to skip |
 
 ## Example
 
@@ -27,6 +27,9 @@ Configure OpenWrt network interfaces: LAN, WAN, and WAN6.
     openwrt_network_globals_ula_prefix: "fd12:3456:789a::1/64"
 ```
 
-## Handler
+## Notes
 
-This role commits changes and reloads the network service only when settings change.
+- LAN changes require careful planning: changing the IP may disconnect your SSH session
+- WAN protocol `pppoe` requires additional configuration (username, password) not covered by this role
+- WAN6 and ULA prefix are optional; leave them empty if you don't need IPv6
+- Changes are committed and the network service is reloaded only when settings change

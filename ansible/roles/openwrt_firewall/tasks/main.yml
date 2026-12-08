@@ -1,0 +1,50 @@
+---
+# openwrt_firewall - Configure firewall zones and forwarding
+
+- name: Set LAN input policy
+  community.openwrt.uci:
+    config: firewall
+    section: lan
+    option: input
+    value: "{{ openwrt_firewall_lan_input }}"
+  notify: Commit and reload firewall
+
+- name: Set LAN output policy
+  community.openwrt.uci:
+    config: firewall
+    section: lan
+    option: output
+    value: "{{ openwrt_firewall_lan_output }}"
+  notify: Commit and reload firewall
+
+- name: Set LAN forward policy
+  community.openwrt.uci:
+    config: firewall
+    section: lan
+    option: forward
+    value: "{{ openwrt_firewall_lan_forward }}"
+  notify: Commit and reload firewall
+
+- name: Set WAN input policy
+  community.openwrt.uci:
+    config: firewall
+    section: wan
+    option: input
+    value: "{{ openwrt_firewall_wan_input }}"
+  notify: Commit and reload firewall
+
+- name: Set WAN output policy
+  community.openwrt.uci:
+    config: firewall
+    section: wan
+    option: output
+    value: "{{ openwrt_firewall_wan_output }}"
+  notify: Commit and reload firewall
+
+- name: Set WAN forward policy
+  community.openwrt.uci:
+    config: firewall
+    section: wan
+    option: forward
+    value: "{{ openwrt_firewall_wan_forward }}"
+  notify: Commit and reload firewall

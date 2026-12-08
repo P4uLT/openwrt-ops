@@ -1,0 +1,14 @@
+---
+# openwrt_wireless handlers
+
+- name: Commit wireless configuration
+  community.openwrt.uci:
+    config: wireless
+    command: commit
+  listen: Commit and reload wireless
+
+- name: Reload wireless service
+  community.openwrt.service:
+    name: wireless
+    state: reloaded
+  listen: Commit and reload wireless

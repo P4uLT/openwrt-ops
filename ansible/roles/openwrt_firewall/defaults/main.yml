@@ -1,0 +1,15 @@
+---
+# openwrt_firewall defaults
+
+# Firewall zones
+openwrt_firewall_lan_input: "ACCEPT"
+openwrt_firewall_lan_output: "ACCEPT"
+openwrt_firewall_lan_forward: "ACCEPT"
+
+openwrt_firewall_wan_input: "REJECT"
+openwrt_firewall_wan_output: "ACCEPT"
+openwrt_firewall_wan_forward: "REJECT"
+
+# Forwarding between zones
+openwrt_firewall_forward_lan_wan: "REJECT"
+openwrt_firewall_forward_wan_lan: "REJECT"

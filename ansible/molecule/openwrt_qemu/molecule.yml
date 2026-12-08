@@ -4,26 +4,20 @@ dependency:
   name: galaxy
   enabled: false
 ansible:
-  executor:
-    backend: ansible-playbook
   env:
     ANSIBLE_NOCOLOR: '1'
     ANSIBLE_COLLECTIONS_PATH: ${MOLECULE_PROJECT_DIRECTORY}/collections/vendors
     ANSIBLE_COLLECTIONS_SCAN_SYS_PATH: 'false'
     ANSIBLE_ROLES_PATH: ${MOLECULE_PROJECT_DIRECTORY}/roles
-  playbooks:
-    create: create.yml
-    destroy: destroy.yml
-    converge: converge.yml
-    verify: verify.yml
 scenario:
   create_sequence: [create]
   destroy_sequence: [destroy]
+  # Deliberate override of the Molecule default sequence (which adds
+  # dependency/cleanup/syntax/prepare/side_effect): the minimal, readable
+  # path of the spawn harness.
   test_sequence:
     - create
     - converge
     - idempotence
     - verify
     - destroy
-verifier:
-  name: ansible

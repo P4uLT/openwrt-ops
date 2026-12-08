@@ -1,0 +1,14 @@
+---
+# openwrt_dhcp handlers
+
+- name: Commit dhcp configuration
+  community.openwrt.uci:
+    config: dhcp
+    command: commit
+  listen: Commit and reload dhcp
+
+- name: Restart dnsmasq service
+  community.openwrt.service:
+    name: dnsmasq
+    state: restarted
+  listen: Commit and reload dhcp

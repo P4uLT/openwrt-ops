@@ -1,0 +1,14 @@
+---
+# openwrt_bgp handlers
+
+- name: Commit bird configuration
+  community.openwrt.uci:
+    config: bird
+    command: commit
+  listen: Commit and reload bird
+
+- name: Restart bird service
+  community.openwrt.service:
+    name: bird2
+    state: restarted
+  listen: Commit and reload bird

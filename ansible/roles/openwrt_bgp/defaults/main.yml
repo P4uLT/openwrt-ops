@@ -1,0 +1,13 @@
+---
+# openwrt_bgp defaults
+
+# BGP configuration (requires bird2 package)
+openwrt_bgp_enabled: false
+openwrt_bgp_router_id: ""
+openwrt_bgp_as_number: 65000
+
+# BGP neighbors (list of dicts with ip, remote_as, description)
+openwrt_bgp_neighbors: []
+
+# BGP networks to advertise
+openwrt_bgp_networks: []

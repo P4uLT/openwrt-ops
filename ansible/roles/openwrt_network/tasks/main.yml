@@ -1,0 +1,52 @@
+---
+# openwrt_network - Configure network interfaces
+
+- name: Set LAN IP address
+  community.openwrt.uci:
+    config: network
+    section: lan
+    option: ipaddr
+    value: "{{ openwrt_network_lan_ip }}"
+  notify: Commit and reload network
+
+- name: Set LAN netmask
+  community.openwrt.uci:
+    config: network
+    section: lan
+    option: netmask
+    value: "{{ openwrt_network_lan_netmask }}"
+  notify: Commit and reload network
+
+- name: Set LAN protocol
+  community.openwrt.uci:
+    config: network
+    section: lan
+    option: proto
+    value: "{{ openwrt_network_lan_protocol }}"
+  notify: Commit and reload network
+
+- name: Set WAN protocol
+  community.openwrt.uci:
+    config: network
+    section: wan
+    option: proto
+    value: "{{ openwrt_network_wan_protocol }}"
+  notify: Commit and reload network
+
+- name: Set WAN6 protocol
+  community.openwrt.uci:
+    config: network
+    section: wan6
+    option: proto
+    value: "{{ openwrt_network_wan6_protocol }}"
+  when: openwrt_network_wan6_protocol
+  notify: Commit and reload network
+
+- name: Set ULA prefix
+  community.openwrt.uci:
+    config: network
+    section: globals
+    option: ula_prefix
+    value: "{{ openwrt_network_globals_ula_prefix }}"
+  when: openwrt_network_globals_ula_prefix
+  notify: Commit and reload network

@@ -1,0 +1,41 @@
+---
+# openwrt_dhcp - Configure DHCP and DNS
+
+- name: Set DHCP start address
+  community.openwrt.uci:
+    config: dhcp
+    section: lan
+    option: start
+    value: "{{ openwrt_dhcp_lan_start }}"
+  when: openwrt_dhcp_lan_enabled
+  notify: Commit and reload dhcp
+
+- name: Set DHCP limit
+  community.openwrt.uci:
+    config: dhcp
+    section: lan
+    option: limit
+    value: "{{ openwrt_dhcp_lan_limit }}"
+  when: openwrt_dhcp_lan_enabled
+  notify: Commit and reload dhcp
+
+- name: Set DHCP lease time
+  community.openwrt.uci:
+    config: dhcp
+    section: lan
+    option: leasetime
+    value: "{{ openwrt_dhcp_lan_leasetime }}"
+  when: openwrt_dhcp_lan_enabled
+  notify: Commit and reload dhcp
+
+- name: Configure static hosts
+  community.openwrt.uci:
+    config: dhcp
+    section: host
+    option: "{{ item.name }}"
+    values:
+      - ip="{{ item.ip }}"
+      - mac="{{ item.mac }}"
+  loop: "{{ openwrt_dhcp_static_hosts }}"
+  when: openwrt_dhcp_static_hosts | length > 0
+  notify: Commit and reload dhcp

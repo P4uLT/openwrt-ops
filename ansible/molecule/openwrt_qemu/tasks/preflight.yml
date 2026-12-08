@@ -4,16 +4,21 @@
 - name: Bind the controller context
   ansible.builtin.include_tasks: controller.yml
 
-- name: Require absolute private paths and the pinned official image
+- name: Require absolute private scratch and image directories
   ansible.builtin.assert:
     that:
       - lab_scratch is match('^/')
       - lab_image_dir is match('^/')
+    fail_msg: The scratch and image directories must be absolute private paths.
+
+- name: Require the pinned image metadata to match the release pin
+  ansible.builtin.assert:
+    that:
       - lab_image.release == lab_release
       - lab_image.architecture == 'x86-64'
       - lab_image.sha256 is match('^[a-f0-9]{64}$')
       - lab_image.file is match('^openwrt-[a-z0-9.]+-x86-64-[a-z0-9.-]+[.]img[.]gz$')
-    fail_msg: Require absolute private paths and the pinned official image.
+    fail_msg: The image fixture must pin the official x86-64 release file and digest.
 
 - name: Find the controller's account home
   ansible.builtin.getent:
@@ -31,6 +36,10 @@
   changed_when: false
   failed_when: lab_qemu_which.rc != 0
 
+- name: Set the resolved emulator fact
+  ansible.builtin.set_fact:
+    lab_qemu: "{{ lab_qemu_which.stdout | trim }}"
+
 - name: Require a readable and writable KVM device
   # KVM is a hard precondition; there is no TCG fallback. `test` takes one
   # unary operator per invocation, so readability and writability are
@@ -39,10 +48,6 @@
     argv: [/usr/bin/test, "{{ item }}", "{{ lab_kvm_device }}"]
   loop: [-r, -w]
   changed_when: false
-
-- name: Set the resolved emulator fact
-  ansible.builtin.set_fact:
-    lab_qemu: "{{ lab_qemu_which.stdout | trim }}"
 
 - name: Inspect the private scratch directory
   ansible.builtin.stat:
@@ -104,6 +109,8 @@
     fail_msg: Refusing an image that does not match the pinned SHA-256.
 
 - name: Check free space for the per-run disk
+  # -B1 --output=avail prints only the available bytes on the scratch
+  # filesystem; the next check compares them with the decompressed disk.
   ansible.builtin.command:
     argv: [/usr/bin/df, -B1, --output=avail, "{{ lab_scratch }}"]
   register: lab_free
@@ -115,6 +122,9 @@
     fail_msg: Require free space of at least the decompressed disk size.
 
 - name: Allocate the invocation token
+  # A random 16-character hex label for this run: it names the disk, drives
+  # the port choice, and later proves identity inside the guest. no_log
+  # keeps it out of the logs; it is a run label, not a secret.
   ansible.builtin.set_fact:
     lab_token: >-
       {{ lookup('ansible.builtin.password', '/dev/null', length=16,
@@ -122,10 +132,14 @@
   no_log: true
 
 - name: Allocate a candidate loopback port from the token
+  # One deterministic candidate per token keeps concurrent runs apart most
+  # of the time; the check below proves the port is actually free.
   ansible.builtin.set_fact:
     lab_port: "{{ 20000 + (lab_token | int(base=16)) % 20000 }}"
 
 - name: Require the allocated port to be free
+  # ss always prints its header line, so more than one output line means
+  # something already listens on the candidate port.
   ansible.builtin.command:
     argv: [/usr/bin/ss, -ltn, "sport = :{{ lab_port }}"]
   register: lab_port_free

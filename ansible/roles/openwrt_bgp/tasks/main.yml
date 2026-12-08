@@ -28,4 +28,3 @@
     value: "{{ openwrt_bgp_as_number }}"
   when: openwrt_bgp_enabled
   notify: Commit and reload bird
-

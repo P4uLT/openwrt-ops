@@ -48,4 +48,3 @@
     option: forward
     value: "{{ openwrt_firewall_wan_forward }}"
   notify: Commit and reload firewall
-

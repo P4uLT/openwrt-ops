@@ -44,4 +44,3 @@
     value: "{{ openwrt_wireless_radio0_channel }}"
   when: openwrt_wireless_radio0_enabled
   notify: Commit and reload wireless
-

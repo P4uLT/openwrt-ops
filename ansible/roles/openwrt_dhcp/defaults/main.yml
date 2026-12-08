@@ -12,4 +12,3 @@ openwrt_dhcp_dns_forwarding: "1.1.1.1"
 
 # Static hosts (list of dicts with name, ip, mac)
 openwrt_dhcp_static_hosts: []
-

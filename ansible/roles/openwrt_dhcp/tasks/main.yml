@@ -39,4 +39,3 @@
   loop: "{{ openwrt_dhcp_static_hosts }}"
   when: openwrt_dhcp_static_hosts | length > 0
   notify: Commit and reload dhcp
-

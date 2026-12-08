@@ -16,4 +16,3 @@ openwrt_wireless_radio1_enabled: false
 openwrt_wireless_radio1_ssid: "OpenWrt-5G"
 openwrt_wireless_radio1_mode: "ap"
 openwrt_wireless_radio1_channel: "auto"
-

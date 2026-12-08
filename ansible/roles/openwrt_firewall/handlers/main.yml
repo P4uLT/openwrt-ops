@@ -12,4 +12,3 @@
     name: firewall
     state: reloaded
   listen: Commit and reload firewall
-

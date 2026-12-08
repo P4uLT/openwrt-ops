@@ -12,4 +12,3 @@
     name: bird2
     state: restarted
   listen: Commit and reload bird
-

@@ -8,12 +8,17 @@
     - name: Register this run over its private SSH configuration
       ansible.builtin.include_tasks: tasks/register.yml
 
-- name: Converge system settings on the disposable guest
+- name: Converge the roles on the disposable guest
   hosts: lab-guest
   gather_facts: false
   vars_files: [vars/main.yml]
+  pre_tasks:
+    # The fixture has to be on the guest before any role reads it.
+    - name: Stage the synthetic configuration the assertions read
+      ansible.builtin.include_tasks: tasks/seed_roles.yml
   roles:
     - openwrt_system
+    - openwrt_firewall
   vars:
     openwrt_system_hostname: "{{ lab_desired.hostname }}"
     openwrt_system_timezone_name: "{{ lab_desired.zonename }}"
@@ -24,3 +29,9 @@
       - "1.openwrt.pool.ntp.org"
       - "2.openwrt.pool.ntp.org"
       - "3.openwrt.pool.ntp.org"
+    openwrt_firewall_lan_input: "{{ lab_firewall_desired.lan.input }}"
+    openwrt_firewall_lan_output: "{{ lab_firewall_desired.lan.output }}"
+    openwrt_firewall_lan_forward: "{{ lab_firewall_desired.lan.forward }}"
+    openwrt_firewall_wan_input: "{{ lab_firewall_desired.wan.input }}"
+    openwrt_firewall_wan_output: "{{ lab_firewall_desired.wan.output }}"
+    openwrt_firewall_wan_forward: "{{ lab_firewall_desired.wan.forward }}"

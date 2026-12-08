@@ -8,7 +8,7 @@
     - name: Register this run over its private SSH configuration
       ansible.builtin.include_tasks: tasks/register.yml
 
-- name: Check native system settings before and after a guest reboot
+- name: Check the roles and the native system settings on the guest
   hosts: lab-guest
   gather_facts: false
   vars_files: [vars/main.yml]
@@ -78,3 +78,8 @@
           - lab_zonename_uci_after.stdout | trim == lab_before_zonename
           - lab_timezone_uci_after.stdout | trim == lab_before_timezone
         quiet: true
+
+    # Last, so the firewall fixture it mutates and restores cannot disturb the
+    # reboot persistence proof above.
+    - name: Check what the roles wrote to the guest
+      ansible.builtin.include_tasks: tasks/verify_roles.yml

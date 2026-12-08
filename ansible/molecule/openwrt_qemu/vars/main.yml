@@ -31,3 +31,33 @@ lab_desired:
   hostname: qemu-lab
   zonename: Etc/GMT-3
   timezone: <+03>-3
+
+# Synthetic fixture for the firewall role. The file holds three anonymous zone
+# sections in the order wan, lan, guests; see the file for why.
+lab_firewall_fixture: "{{ playbook_dir }}/files/seed_firewall.conf"
+lab_firewall_config: /etc/config/firewall
+# The zones the role manages, and the one it must leave alone. The unmanaged
+# zone doubles as the staged marker: the role never touches it, so finding it
+# means this guest already carries the fixture.
+lab_firewall_zones:
+  - lan
+  - wan
+lab_firewall_unmanaged: guests
+# What the unmanaged zone was seeded with. The role must not change any of it.
+lab_firewall_unmanaged_seed:
+  network: lan
+  input: REJECT
+  output: DROP
+  forward: REJECT
+  masq: '1'
+# The values the role is given. Every one differs from the seeded value except
+# the LAN input, which stays ACCEPT so the guest stays reachable over SSH.
+lab_firewall_desired:
+  lan:
+    input: ACCEPT
+    output: ACCEPT
+    forward: DROP
+  wan:
+    input: DROP
+    output: ACCEPT
+    forward: DROP

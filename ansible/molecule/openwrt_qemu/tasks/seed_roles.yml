@@ -1,0 +1,24 @@
+---
+# Stage the synthetic configuration the role assertions read. Tasks 2 and 3
+# extend this file with their own fixtures.
+#
+# Staging happens once per guest. Molecule re-runs this converge for its
+# idempotence phase, and re-staging would undo the writes the role made and
+# report changes that are not changes. The unmanaged zone is the marker: the
+# role never touches it, so its presence means the fixture is already in place.
+- name: Check whether this guest already carries the firewall fixture
+  community.openwrt.uci:
+    config: firewall
+    command: find_all
+    type: zone
+    find:
+      name: "{{ lab_firewall_unmanaged }}"
+  register: lab_firewall_staged
+  changed_when: false
+
+- name: Stage the synthetic firewall configuration
+  community.openwrt.copy:
+    src: "{{ lab_firewall_fixture }}"
+    dest: "{{ lab_firewall_config }}"
+    mode: '0644'
+  when: not lab_firewall_staged.result_list

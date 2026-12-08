@@ -1,0 +1,303 @@
+---
+# Assertions for the roles converged by tasks/seed_roles.yml.
+#
+# Structure is read through UCI's positional selectors, never through a
+# renderer: `uci show` prints these anonymous sections as @zone[n] while
+# `uci -X show` prints generated identifiers that look like names and are not.
+#
+# Every read is changed_when: false, so a read-only phase reports no change.
+
+- name: List the firewall zone sections by position
+  community.openwrt.uci:
+    config: firewall
+    command: find_all
+    type: zone
+  register: lab_zone_sections
+  changed_when: false
+
+- name: Read the name every zone section carries
+  community.openwrt.uci:
+    config: firewall
+    section: "{{ item }}"
+    option: name
+  register: lab_zone_name_reads
+  loop: "{{ lab_zone_sections.result_list }}"
+  loop_control:
+    label: "{{ item }}"
+  changed_when: false
+
+- name: Record the zone names in the order the file holds them
+  ansible.builtin.set_fact:
+    lab_zone_names: "{{ lab_zone_name_reads.results | map(attribute='result') | list }}"
+
+# The point of the fixture: LAN sits after WAN, so the index the name selects
+# is not zero. A role that hardcoded @zone[0] would write to the WAN zone.
+- name: Resolve each managed zone to the position its name occupies
+  ansible.builtin.set_fact:
+    lab_zone_lan: "@zone[{{ lab_zone_names.index('lan') }}]"
+    lab_zone_wan: "@zone[{{ lab_zone_names.index('wan') }}]"
+    lab_zone_unmanaged: "@zone[{{ lab_zone_names.index(lab_firewall_unmanaged) }}]"
+
+- name: Check the fixture does not place LAN first
+  ansible.builtin.assert:
+    that:
+      - lab_zone_lan != '@zone[0]'
+    fail_msg: "LAN resolved to {{ lab_zone_lan }}; the fixture must place it after WAN."
+    quiet: true
+
+- name: Read the policy every managed zone carries
+  community.openwrt.uci:
+    config: firewall
+    section: "{{ item.section }}"
+    option: "{{ item.option }}"
+  register: lab_policy_reads
+  loop:
+    - { zone: lan, section: "{{ lab_zone_lan }}", option: input }
+    - { zone: lan, section: "{{ lab_zone_lan }}", option: output }
+    - { zone: lan, section: "{{ lab_zone_lan }}", option: forward }
+    - { zone: wan, section: "{{ lab_zone_wan }}", option: input }
+    - { zone: wan, section: "{{ lab_zone_wan }}", option: output }
+    - { zone: wan, section: "{{ lab_zone_wan }}", option: forward }
+  loop_control:
+    label: "{{ item.section }}.{{ item.option }}"
+  changed_when: false
+
+- name: Check each managed zone carries the policy the role was given
+  ansible.builtin.assert:
+    that:
+      - lab_policy_read.result == lab_firewall_desired[lab_policy_read.item.zone][lab_policy_read.item.option]
+    fail_msg: >-
+      {{ lab_policy_read.item.section }}.{{ lab_policy_read.item.option }} is
+      '{{ lab_policy_read.result }}', expected
+      '{{ lab_firewall_desired[lab_policy_read.item.zone][lab_policy_read.item.option] }}'.
+    quiet: true
+  loop: "{{ lab_policy_reads.results }}"
+  loop_control:
+    loop_var: lab_policy_read
+    label: "{{ lab_policy_read.item.section }}.{{ lab_policy_read.item.option }}"
+
+# A list read back as a scalar would show up here as one value instead of two.
+- name: Read the network list of the LAN zone
+  community.openwrt.uci:
+    config: firewall
+    section: "{{ lab_zone_lan }}"
+    option: network
+  register: lab_lan_network
+  changed_when: false
+
+- name: Check the role did not flatten the LAN network list
+  ansible.builtin.assert:
+    that:
+      - lab_lan_network.result_list | length == 2
+      - lab_lan_network.result_list == ['lan', 'wan']
+    fail_msg: "LAN network is {{ lab_lan_network.result_list }}, expected the seeded list."
+    quiet: true
+
+# The expected count comes from the fixture file, not from the guest, so a
+# zone the role invented or dropped cannot agree with itself.
+- name: Count the zone sections the fixture seeds
+  ansible.builtin.set_fact:
+    lab_firewall_fixture_zones: >-
+      {{ (lookup('ansible.builtin.file', lab_firewall_fixture)).splitlines()
+      | select('match', '^config zone') | list | length }}
+
+- name: Check the role created no zone and dropped none
+  ansible.builtin.assert:
+    that:
+      - lab_zone_sections.result_list | length == lab_firewall_fixture_zones | int
+    fail_msg: >-
+      The fixture seeds {{ lab_firewall_fixture_zones }} zones
+      ({{ lab_firewall_zones | join(', ') }} and {{ lab_firewall_unmanaged }});
+      the guest holds {{ lab_zone_sections.result_list | length }}.
+    quiet: true
+
+# The unmanaged zone is the control: a role that assumed two zones, or that
+# replaced a section instead of setting options in it, shows up here.
+- name: Read every option of the unmanaged zone
+  community.openwrt.uci:
+    config: firewall
+    section: "{{ lab_zone_unmanaged }}"
+    option: "{{ item }}"
+  register: lab_unmanaged_reads
+  loop: "{{ lab_firewall_unmanaged_seed | list }}"
+  changed_when: false
+
+- name: Check the unmanaged zone kept every option it was seeded with
+  ansible.builtin.assert:
+    that:
+      - lab_unmanaged_read.result == lab_firewall_unmanaged_seed[lab_unmanaged_read.item]
+    fail_msg: >-
+      {{ lab_firewall_unmanaged }}.{{ lab_unmanaged_read.item }} is
+      '{{ lab_unmanaged_read.result }}', expected
+      '{{ lab_firewall_unmanaged_seed[lab_unmanaged_read.item] }}'.
+    quiet: true
+  loop: "{{ lab_unmanaged_reads.results }}"
+  loop_control:
+    loop_var: lab_unmanaged_read
+    label: "{{ lab_unmanaged_read.item }}"
+
+# ---- refusal cases -------------------------------------------------------
+#
+# A Molecule converge that fails aborts the whole test sequence, so a role
+# that must fail runs inside a block with a rescue and the failure is asserted
+# instead of propagating. Each case disturbs the fixture, requires the refusal,
+# requires that the refused run changed nothing, and restores the fixture
+# whatever happened.
+
+- name: Refuse a configuration where two zones share one name
+  block:
+    - name: Start from an empty refusal
+      ansible.builtin.set_fact:
+        lab_duplicate_refusal: ''
+
+    # `add` with no name creates an anonymous section and returns the name it
+    # gave it on disk, which is a real identifier, not a rendering of one.
+    - name: Add a zone that claims a name the fixture already uses
+      community.openwrt.uci:
+        config: firewall
+        command: add
+        type: zone
+      register: lab_duplicate_section
+
+    - name: Name it lan and give it the policies of a managed zone
+      community.openwrt.uci:
+        config: firewall
+        section: "{{ lab_duplicate_section.result }}"
+        value:
+          name: lan
+          input: DROP
+          output: DROP
+          forward: DROP
+
+    - name: Commit the disturbed fixture
+      community.openwrt.uci:
+        config: firewall
+        command: commit
+
+    # Snapshot only once the disturbance is committed, so the comparison below
+    # measures the refused run and nothing else.
+    - name: Read the firewall configuration before the role runs
+      community.openwrt.slurp:
+        src: "{{ lab_firewall_config }}"
+      register: lab_duplicate_before
+      changed_when: false
+
+    - name: Converge the role and keep its refusal
+      block:
+        - name: Run the role against the disturbed fixture
+          ansible.builtin.include_role:
+            name: openwrt_firewall
+      rescue:
+        # The role refuses from a looped assert, so the message lives in the
+        # per-item results, not in the loop wrapper's own message.
+        - name: Keep the refusal message
+          ansible.builtin.set_fact:
+            lab_duplicate_refusal: >-
+              {{ ansible_failed_result.results | default([ansible_failed_result])
+              | map(attribute='msg') | join(' ') }}
+
+    - name: Check the refusal is the ambiguous-name one
+      ansible.builtin.assert:
+        that:
+          - "'2 firewall zones are named' in lab_duplicate_refusal"
+          - "'lan' in lab_duplicate_refusal"
+        fail_msg: "The role refused with: {{ lab_duplicate_refusal }}"
+        quiet: true
+
+    - name: Read the firewall configuration after the role ran
+      community.openwrt.slurp:
+        src: "{{ lab_firewall_config }}"
+      register: lab_duplicate_after
+      changed_when: false
+
+    - name: Check the refused run mutated nothing
+      ansible.builtin.assert:
+        that:
+          - lab_duplicate_after.content == lab_duplicate_before.content
+        fail_msg: "The refused run changed {{ lab_firewall_config }}."
+        quiet: true
+  always:
+    - name: Restore the fixture
+      community.openwrt.copy:
+        src: "{{ lab_firewall_fixture }}"
+        dest: "{{ lab_firewall_config }}"
+        mode: '0644'
+
+- name: Refuse a configuration where the managed zone is missing
+  block:
+    - name: Start from an empty refusal
+      ansible.builtin.set_fact:
+        lab_missing_refusal: ''
+
+    - name: Delete the zone the role manages
+      community.openwrt.uci:
+        config: firewall
+        section: "{{ lab_zone_lan }}"
+        command: delete
+
+    - name: Commit the disturbed fixture
+      community.openwrt.uci:
+        config: firewall
+        command: commit
+
+    - name: Read the firewall configuration before the role runs
+      community.openwrt.slurp:
+        src: "{{ lab_firewall_config }}"
+      register: lab_missing_before
+      changed_when: false
+
+    - name: Converge the role and keep its refusal
+      block:
+        - name: Run the role against the disturbed fixture
+          ansible.builtin.include_role:
+            name: openwrt_firewall
+      rescue:
+        - name: Keep the refusal message
+          ansible.builtin.set_fact:
+            lab_missing_refusal: >-
+              {{ ansible_failed_result.results | default([ansible_failed_result])
+              | map(attribute='msg') | join(' ') }}
+
+    - name: Check the refusal is the missing-zone one
+      ansible.builtin.assert:
+        that:
+          - "'No firewall zone is named' in lab_missing_refusal"
+          - "'lan' in lab_missing_refusal"
+        fail_msg: "The role refused with: {{ lab_missing_refusal }}"
+        quiet: true
+
+    - name: Read the firewall configuration after the role ran
+      community.openwrt.slurp:
+        src: "{{ lab_firewall_config }}"
+      register: lab_missing_after
+      changed_when: false
+
+    - name: Check the refused run mutated nothing
+      ansible.builtin.assert:
+        that:
+          - lab_missing_after.content == lab_missing_before.content
+        fail_msg: "The refused run changed {{ lab_firewall_config }}."
+        quiet: true
+  always:
+    - name: Restore the fixture
+      community.openwrt.copy:
+        src: "{{ lab_firewall_fixture }}"
+        dest: "{{ lab_firewall_config }}"
+        mode: '0644'
+
+- name: Check every restore put the fixture back
+  community.openwrt.uci:
+    config: firewall
+    command: find_all
+    type: zone
+  register: lab_zones_restored
+  changed_when: false
+
+- name: Check the guest holds the fixture again
+  ansible.builtin.assert:
+    that:
+      - lab_zones_restored.result_list | length == lab_firewall_fixture_zones | int
+    fail_msg: >-
+      The guest holds {{ lab_zones_restored.result_list | length }} zones after
+      the restores, expected {{ lab_firewall_fixture_zones }}.
+    quiet: true

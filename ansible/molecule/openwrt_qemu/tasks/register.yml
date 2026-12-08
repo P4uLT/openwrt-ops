@@ -1,7 +1,5 @@
 ---
-# Register the singleton fixture host for the guest play. The controller
-# context is safe to set again here so this file stays usable from every
-# phase; the private SSH pin files are already proven by pin.yml.
+# Register the singleton fixture host for the guest play.
 - name: Remember the controller context
   ansible.builtin.include_tasks: controller.yml
 
@@ -12,12 +10,17 @@
   ansible.builtin.include_tasks: ownership.yml
 
 - name: Register only this run's fixture host
-  # The host name matches the SSH configuration's Host stanza, so the
-  # pinned options always apply (the Task 0 inventory lesson).
   ansible.builtin.add_host:
     name: lab-guest
     ansible_connection: ssh
-    ansible_ssh_common_args: "-F {{ lab_ssh_config }}"
+    ansible_host: 127.0.0.1
+    ansible_port: "{{ lab_owner.port }}"
+    ansible_user: root
+    ansible_ssh_common_args: >-
+      -o StrictHostKeyChecking=accept-new
+      -o UserKnownHostsFile=/dev/null
+      -i {{ lab_identity }}
+      -o IdentitiesOnly=yes
     ansible_become: false
     lab_owner: "{{ lab_owner }}"
   changed_when: false

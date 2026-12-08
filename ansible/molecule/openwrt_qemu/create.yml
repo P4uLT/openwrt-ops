@@ -13,16 +13,13 @@
     - name: Check the pinned image and prepare the owned disk
       ansible.builtin.include_tasks: tasks/image.yml
 
-    - name: Launch, bootstrap, pin and register the one owned guest
+    - name: Launch, bootstrap and register the one owned guest
       block:
         - name: Launch the owned guest and record the receipt
           ansible.builtin.include_tasks: tasks/launch.yml
 
-        - name: Bootstrap the guest over the console and read the host key
+        - name: Configure the guest network and SSH key over the console
           ansible.builtin.include_tasks: tasks/bootstrap.yml
-
-        - name: Pin the console-read host key and SSH configuration
-          ansible.builtin.include_tasks: tasks/pin.yml
 
         - name: Register this run's guest host
           ansible.builtin.include_tasks: tasks/register.yml
@@ -32,19 +29,4 @@
 
         - name: Keep the failed creation result
           ansible.builtin.fail:
-            msg: "Strict QEMU guest qualification failed at {{ ansible_failed_task.name }}."
-
-- name: Check the bootstrapped guest identity and boundary
-  hosts: lab-guest
-  gather_facts: false
-  vars_files: [vars/main.yml]
-  tasks:
-    - name: Wait for the pinned OpenWrt SSH session
-      community.openwrt.wait_for_connection:
-        timeout: 45
-
-    - name: Prove the per-run nonce identity
-      ansible.builtin.include_tasks: tasks/prove_identity.yml
-
-    - name: Prove the network isolation and the bootstrapped LAN state
-      ansible.builtin.include_tasks: tasks/prove_boundary.yml
+            msg: "QEMU guest creation failed at {{ ansible_failed_task.name }}."

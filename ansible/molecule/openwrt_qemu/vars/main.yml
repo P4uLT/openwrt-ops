@@ -14,8 +14,6 @@ lab_image: >-
   | from_json }}
 lab_image_gz: "{{ lab_image_dir }}/{{ lab_image.file }}"
 lab_receipt: "{{ lab_guest_dir }}/receipt.json"
-lab_known_hosts: "{{ lab_guest_dir }}/known_hosts"
-lab_ssh_config: "{{ lab_guest_dir }}/ssh_config"
 lab_identity: "{{ lab_guest_dir }}/lab_ed25519"
 lab_console_log: "{{ lab_guest_dir }}/qemu-console.log"
 lab_kvm_device: /dev/kvm

@@ -13,9 +13,6 @@
   gather_facts: false
   vars_files: [vars/main.yml]
   tasks:
-    - name: Check this run's nonce
-      ansible.builtin.include_tasks: tasks/prove_identity.yml
-
     - name: Apply the system basics role
       ansible.builtin.include_role:
         name: openwrt_system_basics

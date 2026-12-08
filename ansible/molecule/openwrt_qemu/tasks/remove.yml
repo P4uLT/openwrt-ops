@@ -55,8 +55,6 @@
         - "{{ lab_owner.disk }}"
         - "{{ lab_identity }}"
         - "{{ lab_identity }}.pub"
-        - "{{ lab_known_hosts }}"
-        - "{{ lab_ssh_config }}"
         - "{{ lab_console_log }}"
         - "{{ lab_guest_dir }}/serial-timeout.log"
 

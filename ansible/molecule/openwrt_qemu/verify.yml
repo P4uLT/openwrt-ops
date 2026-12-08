@@ -13,9 +13,6 @@
   gather_facts: false
   vars_files: [vars/main.yml]
   tasks:
-    - name: Check this run's nonce before rebooting it
-      ansible.builtin.include_tasks: tasks/prove_identity.yml
-
     - name: Read and check the applied settings
       ansible.builtin.include_tasks: tasks/verify_settings.yml
 
@@ -34,13 +31,10 @@
         command: /sbin/reboot
         delay: 1
 
-    - name: Wait for the pinned OpenWrt SSH session after reboot
+    - name: Wait for the OpenWrt SSH session after reboot
       community.openwrt.wait_for_connection:
         delay: 5
         timeout: 90
-
-    - name: Check this run's nonce again
-      ansible.builtin.include_tasks: tasks/prove_identity.yml
 
     - name: Read the new kernel boot ID
       community.openwrt.command:

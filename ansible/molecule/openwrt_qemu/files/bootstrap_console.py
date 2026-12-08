@@ -49,6 +49,8 @@ def main(pty, nonce, trace, *steps):
         keys = []
         for number, step in enumerate(steps, 1):
             phase = f"bootstrap step {number}"
+            # Each step ends with a marker line carrying its exit code, so we can
+            # tell when it finished and whether it passed.
             marker = f"LAB_{nonce}_{number}:"
             command = f"( set -e; {step.strip()} ); printf '\\n{marker}%s\\n' \"$?\"\r".encode()
             # BusyBox ash on this image truncates interactive lines at 510 bytes.

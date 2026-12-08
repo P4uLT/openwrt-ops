@@ -1,0 +1,75 @@
+# Lab boundaries and evidence
+
+Explanation of what each Molecule guest proves, and what stays out of scope.
+The [run guide](README.md) explains how to run the labs; the
+[file reference](reference.md) maps every file.
+
+## Why these boundaries
+
+The lab exists to test that Ansible can set up parts of OpenWrt before the
+project touches the Pi. It is not an OpenWrt benchmark, and it does not
+qualify a router. Every guard below maps to one concrete risk: a guest that
+escapes its isolation, a cleanup that acts on something it does not own, or
+evidence that a failed run would fake.
+
+## QEMU guest boundary
+
+- One disposable VM per run: nonroot KVM, one per-run raw disk, one
+  `user` netdev with `restrict=on,ipv6=off`, and a single
+  `127.0.0.1` host forward. No bridged or public listener, no shared host
+  files, no guest egress.
+- SSH is pinned, not trusted on first use: the dropbear host key is read
+  over the serial console before any connection, password and
+  root-password authentication are disabled, and the ephemeral client key
+  is the only credential. A per-run nonce file proves the session reaches
+  this invocation's guest.
+- Destroy proves ownership before it acts: the recorded process identity is
+  compared against the live process before any signal, and the listener,
+  disk, and key removals are checked before the receipt is forgotten.
+- The guest deliberately deviates from `--network none`: QEMU user
+  networking provides the loopback-forwarded SSH transport. `restrict=on`
+  is enforced by QEMU, not by a guest configuration.
+
+The serial console is bootstrap-only: one-shot seeding through
+`files/seed_console.py` and the host-key read. All later traffic uses the
+pinned SSH session.
+
+## Podman guest boundary and evidence
+
+Podman runs locally with `--remote=false`, `--pull=never`, and
+`--network=none`. It uses no daemon socket, host mounts, or shared host
+namespaces. The lab trusts the host kernel, runtime, and reviewed local
+user configuration.
+
+The only capability added to the rootless defaults is **NET_RAW**.
+Without it, the pinned dnsmasq 2.93 binary refused startup. Its
+[capability self-check][dnsmasq] requires NET_RAW with UBus enabled.
+The service started without NET_ADMIN. [Pi-hole's container
+guidance][pihole] also distinguishes capabilities by service requirements.
+It does not define this lab's capability set. NET_RAW can act on the
+guest's loopback, but cannot open raw sockets on host interfaces from this
+private network namespace.
+
+The stock OpenWrt 25.12.6 dnsmasq ujail cannot perform its namespace and
+cgroup operations in this guest. At seed time the harness neutralizes only
+the eight dnsmasq jail setup and mount calls. This follows the
+[container image workaround][distrobuilder] discussed in [lxc-ci #586][issue].
+The outer guest remains isolated. The convergence role never edits init
+scripts. Do not copy the seed edit to a router.
+
+## Scope of the evidence
+
+The QEMU scenario tests the pinned OpenWrt release and the
+[system-basics role](../../../ansible/roles/openwrt_system_basics/README.md)
+contract. It does not prove NTP synchronization (the role only preserves or
+stages explicit peers), full time-zone data (the image ships the POSIX
+fallback only), DHCP/DNS parity, or any router or Pi qualification.
+
+The Podman scenario tests the pinned native userspace path and local DNS.
+It does not qualify ujail confinement, DHCP leases, routing, firewall
+rules, hardware, or production recovery.
+
+[dnsmasq]: https://github.com/imp/dnsmasq/blob/master/src/dnsmasq.c
+[pihole]: https://docs.pi-hole.net/docker/configuration/#note-on-capabilities
+[distrobuilder]: https://github.com/lxc/lxc-ci/blob/a5ed954cf2c52e8148207df59321e8b02525ef75/images/openwrt.yaml#L477
+[issue]: https://github.com/lxc/lxc-ci/issues/586

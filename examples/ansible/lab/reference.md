@@ -1,0 +1,74 @@
+# Lab file reference
+
+Reference for the files behind both Molecule scenarios. The
+[run guide](README.md) explains how to run them; the
+[boundaries page](boundaries.md) explains what each guest proves.
+
+## Podman scenario inputs
+
+Files under this directory, consumed by the `openwrt` scenario in
+[`ansible/molecule/openwrt/`](../../../ansible/molecule/openwrt/):
+
+| File | Consumer and purpose |
+| --- | --- |
+| [`image.json`](image.json) | `podman pull` uses the listed digest. The create phase reads the pin to check the cached release, platform, and image identity. |
+| [`requirements.yml`](requirements.yml) | `ansible:lab-galaxy` installs the pinned Podman connection collection. |
+| [`fixtures/seed.uci`](fixtures/seed.uci) | The prepare phase and recovery tests load this starting `dhcp` package. |
+| [`fixtures/baseline.json`](fixtures/baseline.json) and [`fixtures/converged.json`](fixtures/converged.json) | `migration plan --baseline` uses the first file for the seed and the second for the converged state. Both record ownership. |
+| [`fixtures/desired.json`](fixtures/desired.json) | `migration plan --desired` reads the requested records and explicit deletion. |
+| [`fixtures/seed.show`](fixtures/seed.show) and [`fixtures/converged.show`](fixtures/converged.show) | The scenario checks native `uci show dhcp` against these expected outputs before planning and after apply. The checks include unmanaged sections and list order. |
+| [`roles/openwrt_records/tasks/main.yml`](roles/openwrt_records/tasks/main.yml) and [`roles/openwrt_records/handlers/main.yml`](roles/openwrt_records/handlers/main.yml) | The apply step runs the fixture-only role. The tasks stage and commit typed UCI changes. The handler reloads dnsmasq after a changed commit. |
+
+## Podman scenario files
+
+`ansible:lab` runs the Ansible-native scenario with no Molecule runtime
+driver.
+
+| File | Consumer and purpose |
+| --- | --- |
+| [`molecule.yml`](../../../ansible/molecule/openwrt/molecule.yml) | `molecule test --scenario-name openwrt` reads the phase sequence and Ansible settings. |
+| [`vars/main.yml`](../../../ansible/molecule/openwrt/vars/main.yml) | Phase playbooks load the fixture paths, scratch paths, and image pin. |
+| [`create.yml`](../../../ansible/molecule/openwrt/create.yml) | **Create** checks the cached release and initialized Open Container Initiative (OCI) runtime specification. It starts only the owned guest. |
+| [`prepare.yml`](../../../ansible/molecule/openwrt/prepare.yml) | **Prepare** loads the seed, adjusts the guest's dnsmasq init script, and checks loopback DNS. Only this phase adjusts the script. |
+| [`converge.yml`](../../../ansible/molecule/openwrt/converge.yml) | **Converge** runs [`migration plan --output`](../../../docs/cli-reference.md#migration-artifacts) and applies the sealed changes. **Idempotence** runs the play again. The first run commits and reloads once. The second reports `changed=0` with no commit or reload. |
+| [`verify.yml`](../../../ansible/molecule/openwrt/verify.yml) | **Verify** checks converged UCI and DNS. It exercises plan refusal, verified restoration, and unverified recovery. The final case removes the owned guest after commit and reload to check actual transport loss. |
+| [`destroy.yml`](../../../ansible/molecule/openwrt/destroy.yml) | **Destroy** checks the exact recorded ID and removes it only if ownership matches. A runtime error does not prove absence. |
+
+Phase playbooks include these task files. They are not separate entry points.
+
+| Task files | Consumer and purpose |
+| --- | --- |
+| [`preflight.yml`](../../../ansible/molecule/openwrt/tasks/preflight.yml), [`oci.yml`](../../../ansible/molecule/openwrt/tasks/oci.yml) | Create checks the nonroot account, private paths, and local Podman store. It checks mounts, namespaces, and capabilities before starting the guest. |
+| [`receipt.yml`](../../../ansible/molecule/openwrt/tasks/receipt.yml), [`ownership.yml`](../../../ansible/molecule/openwrt/tasks/ownership.yml), [`register.yml`](../../../ansible/molecule/openwrt/tasks/register.yml) | The phases read the private receipt, check the exact ID, label, and image, and register the sole guest in memory. |
+| [`remove.yml`](../../../ansible/molecule/openwrt/tasks/remove.yml) | Destroy and failed create remove only the verified ID and check its absence. |
+| [`seed.yml`](../../../ansible/molecule/openwrt/tasks/seed.yml), [`read_native.yml`](../../../ansible/molecule/openwrt/tasks/read_native.yml), [`dns.yml`](../../../ansible/molecule/openwrt/tasks/dns.yml) | Prepare, apply, and verification load the seed when needed, read native state, and check DNS answers over loopback. |
+| [`plan.yml`](../../../ansible/molecule/openwrt/tasks/plan.yml), [`guard.yml`](../../../ansible/molecule/openwrt/tasks/guard.yml), [`apply.yml`](../../../ansible/molecule/openwrt/tasks/apply.yml), [`recover.yml`](../../../ansible/molecule/openwrt/tasks/recover.yml) | Convergence and verification plan and seal the typed changes, check the seal before apply, and classify recovery if apply fails. |
+| [`prove_recovery.yml`](../../../ansible/molecule/openwrt/tasks/prove_recovery.yml), [`prove_guard.yml`](../../../ansible/molecule/openwrt/tasks/prove_guard.yml), [`prove_conflict.yml`](../../../ansible/molecule/openwrt/tasks/prove_conflict.yml), [`prove_failed_apply.yml`](../../../ansible/molecule/openwrt/tasks/prove_failed_apply.yml), [`prove_unreachable.yml`](../../../ansible/molecule/openwrt/tasks/prove_unreachable.yml) | Verify runs the negative cases: stale and tampered plans, planner conflicts, post-commit restoration, missing preimage, and lost transport. |
+
+## QEMU scenario files
+
+The QEMU scenario lives in
+[`ansible/molecule/openwrt_qemu/`](../../../ansible/molecule/openwrt_qemu/).
+It mirrors the Podman scenario's lifecycle: preflight, image, launch,
+console bootstrap, SSH pinning, registration, and owned removal.
+
+| File | Consumer and purpose |
+| --- | --- |
+| [`molecule.yml`](../../../ansible/molecule/openwrt_qemu/molecule.yml) | `molecule test --scenario-name openwrt_qemu` reads the phase sequence: create, converge, idempotence, verify, destroy. |
+| [`vars/main.yml`](../../../ansible/molecule/openwrt_qemu/vars/main.yml) | Phase playbooks load the scratch paths, image pin, release, and the synthetic desired state. |
+| [`qemu-image.json`](image.json) is consumed from this directory | The create phase verifies the cached pinned image against the recorded file, size, and SHA-256. |
+| [`create.yml`](../../../ansible/molecule/openwrt_qemu/create.yml) | **Create** preflights the host, prepares the owned disk, launches and bootstraps the guest, pins its host key, and proves the loopback-only boundary and native UCI read. A failed create removes the guest by its receipt only. |
+| [`converge.yml`](../../../ansible/molecule/openwrt_qemu/converge.yml) | **Converge** runs the [system-basics role](../../../ansible/roles/openwrt_system_basics/README.md) in `apply` mode with the synthetic desired state. **Idempotence** runs it again and requires `changed=0`. |
+| [`verify.yml`](../../../ansible/molecule/openwrt_qemu/verify.yml) | **Verify** reads the applied settings, reboots the guest, and requires the exact persisted state and preserved NTP after the reboot. |
+| [`destroy.yml`](../../../ansible/molecule/openwrt_qemu/destroy.yml) | **Destroy** removes only the owned guest and checks the listener, disk, and key are gone. |
+
+Phase playbooks include these task files. They are not separate entry points.
+
+| Task file | Consumer and purpose |
+| --- | --- |
+| [`tasks/preflight.yml`](../../../ansible/molecule/openwrt_qemu/tasks/preflight.yml), [`tasks/image.yml`](../../../ansible/molecule/openwrt_qemu/tasks/image.yml) | Create checks the nonroot account, KVM, private paths, and the cached image, then prepares the per-run raw disk. |
+| [`tasks/launch.yml`](../../../ansible/molecule/openwrt_qemu/tasks/launch.yml), [`tasks/receipt.yml`](../../../ansible/molecule/openwrt_qemu/tasks/receipt.yml) | Launch starts the one owned QEMU process and records the private receipt with its exact process identity, port, and disk. |
+| [`tasks/console.yml`](../../../ansible/molecule/openwrt_qemu/tasks/console.yml), [`files/seed_console.py`](../../../ansible/molecule/openwrt_qemu/files/seed_console.py) | Bootstrap seeds the guest over its serial console. Each command is a short, marker-checked shell line; the script fails closed on a partial marker. |
+| [`tasks/pin.yml`](../../../ansible/molecule/openwrt_qemu/tasks/pin.yml), [`tasks/register.yml`](../../../ansible/molecule/openwrt_qemu/tasks/register.yml), [`tasks/identity.yml`](../../../ansible/molecule/openwrt_qemu/tasks/identity.yml) | Pin writes the console-read host key and SSH configuration, register binds the guest host, and identity proves the per-run nonce on every later play. |
+| [`tasks/remove.yml`](../../../ansible/molecule/openwrt_qemu/tasks/remove.yml), [`tasks/ownership.yml`](../../../ansible/molecule/openwrt_qemu/tasks/ownership.yml) | Destroy and failed create compare the recorded process identity against the live process before any signal, remove only that guest, and check absence. |
+| [`tasks/verify_system.yml`](../../../ansible/molecule/openwrt_qemu/tasks/verify_system.yml), [`tasks/controller.yml`](../../../ansible/molecule/openwrt_qemu/tasks/controller.yml) | Verify re-plans the desired state in `preview` mode, reads the live kernel hostname and UTC offset, and requires zero remaining changes. Controller checks the nonroot account for every entry point. |

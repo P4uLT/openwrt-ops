@@ -7,6 +7,10 @@ router or needs real inventory, keys, or backups. Keep deployment inputs and
 evidence under ignored `private/ansible/`. Keep real age keys in
 operator-controlled storage.
 
+Tracked roles keep a contract README beside their tasks. Start with
+[openwrt_system_basics](roles/openwrt_system_basics/README.md): the
+guarded hostname, timezone, and NTP option changes the QEMU lab tests.
+
 ## Run the offline controller checks
 
 From the repository root, install the pinned tools and controller dependencies.
@@ -57,7 +61,7 @@ recipe alone to retain its environment and preconditions.
 | `ansible:run` | `uv run ansible-playbook -i ../examples/ansible/inventory.yml playbooks/verify.yml` | Ansible runs on the one local fixture. Expect `ok=3 changed=0 failed=0`. |
 | `ansible:verify` | `syntax`, `lint`, `canary`, and `run`, then `uv run python -I -B -m unittest discover -s tests -p test_controller.py -v` | The controller checks pass. The unit tests also verify inventory, collection versions, and module discovery. |
 | `ansible:lab-lint` | `uv run ansible-lint molecule/openwrt ../examples/ansible/lab/roles` | The scenario and fixture role pass lint. This task does not start a guest. |
-| `ansible:lab` | `build:bin` and `ansible:lab-lint` as prerequisites, then `uv run --group lab molecule test --scenario-name openwrt` | The opt-in [lab gate](../examples/ansible/lab/README.md#run-the-offline-lab) checks guest isolation, convergence, recovery, and cleanup. |
+| `ansible:lab` | `build:bin` and `ansible:lab-lint` as prerequisites, then `uv run --group lab molecule test --scenario-name openwrt` | The frozen [Podman lab gate](../examples/ansible/lab/README.md#run-the-podman-lab) checks guest isolation, convergence, recovery, and cleanup. |
 | `ansible:lab-qemu-lint` | `uv run ansible-lint molecule/openwrt_qemu roles/openwrt_system_basics` | The QEMU scenario and the system-basics role pass lint. This task does not start a guest. |
 | `ansible:lab-qemu` | `ansible:lab-qemu-lint` as a prerequisite, then `uv run --group lab molecule test --scenario-name openwrt_qemu` | The opt-in [QEMU lab gate](../examples/ansible/lab/README.md#run-the-qemu-lab) boots one disposable OpenWrt VM, converges and verifies native system settings, and destroys the guest. |
 
@@ -104,4 +108,4 @@ collections in `ansible/collections/vendors/`. Git ignores both directories.
   The plugin requires ansible-core 2.15 or later and SOPS on the controller.
   This release fixes whitespace handling in decrypted YAML block scalars.
 - Molecule 26.11.1 and `containers.podman` 1.21.2 are lab-only dependencies.
-  See the [scenario file reference](../examples/ansible/lab/README.md#scenario-files).
+  See the [scenario file reference](../examples/ansible/lab/reference.md).

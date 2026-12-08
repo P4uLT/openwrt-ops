@@ -1,9 +1,0 @@
----
-- name: Bind this phase to the live fixture
-  hosts: localhost
-  connection: local
-  gather_facts: false
-  vars_files: [vars/main.yml]
-  tasks:
-    - name: Register the exact invocation over its private SSH configuration
-      ansible.builtin.include_tasks: tasks/register.yml

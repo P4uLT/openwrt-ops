@@ -1,6 +1,12 @@
 ---
-- name: Bind the live fixture for verification
-  ansible.builtin.import_playbook: bind.yml
+- name: Attach this phase to the live guest
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars_files: [vars/main.yml]
+  tasks:
+    - name: Register the exact invocation over its private SSH configuration
+      ansible.builtin.include_tasks: tasks/register.yml
 
 - name: Verify native system settings before and after a guest reboot
   hosts: lab-guest

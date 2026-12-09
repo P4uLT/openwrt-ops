@@ -28,4 +28,4 @@
       ansible.builtin.include_tasks: tasks/verify/firewall.yml
 
     - name: Check what the wireless role wrote
-      ansible.builtin.include_tasks: tasks/verify/wireless.yml
+      ansible.builtin.include_tasks: tasks/verify/wireless/wireless.yml

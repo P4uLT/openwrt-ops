@@ -30,6 +30,7 @@ Configure OpenWrt network interfaces: LAN, WAN, and WAN6 (IPv6).
 ## Notes
 
 - LAN changes require careful planning: changing the IP may disconnect your SSH session
+- An empty or non-string value is refused before the first write: UCI reads an empty value as a request to delete the option
 - WAN protocol `pppoe` requires additional configuration (username, password) not covered by this role
 - WAN6 and ULA prefix are optional; leave them empty if you don't need IPv6
 - Changes are committed and the network service is reloaded only when settings change

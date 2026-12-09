@@ -1,6 +1,59 @@
 ---
 # openwrt_network - Configure network interfaces
 
+# UCI reads an explicit empty value as a request to delete the option, and a
+# null value as no value at all, so the module reads instead of writing.
+# Check every input before the first write: a refusal that arrives after the
+# LAN address changed has already dropped the session it was meant to keep.
+# Report the field and its type, not the value.
+- name: Refuse an input this role cannot write
+  ansible.builtin.assert:
+    that:
+      # Each test stands alone: `string` on null raises no template error,
+      # so a null value is refused by name instead of crashing the loop.
+      - setting.value is string
+      - setting.value | string | length > 0
+    fail_msg: >-
+      {{ setting.name }} must be a non-empty string. It arrived as
+      {{ setting.value | type_debug }}. The role writes nothing at all: only a
+      non-empty string is a value it can write, and an empty one would ask UCI
+      to delete the option.
+    quiet: true
+  loop:
+    - name: openwrt_network_lan_ip
+      value: "{{ openwrt_network_lan_ip }}"
+    - name: openwrt_network_lan_netmask
+      value: "{{ openwrt_network_lan_netmask }}"
+    - name: openwrt_network_lan_protocol
+      value: "{{ openwrt_network_lan_protocol }}"
+    - name: openwrt_network_wan_protocol
+      value: "{{ openwrt_network_wan_protocol }}"
+  loop_control:
+    loop_var: setting
+    label: "{{ setting.name }}"
+
+# The two optional inputs may be empty, which skips their write. Anything
+# else that is not a string reaches the module as something other than a
+# value to write.
+- name: Refuse an optional input that is not a string
+  ansible.builtin.assert:
+    that:
+      - setting.value is string
+    fail_msg: >-
+      {{ setting.name }} must be a string, empty when the input is not
+      wanted. It arrived as {{ setting.value | type_debug }}. Only an empty
+      string means skip: the role refuses anything else rather than pass it
+      on.
+    quiet: true
+  loop:
+    - name: openwrt_network_wan6_protocol
+      value: "{{ openwrt_network_wan6_protocol }}"
+    - name: openwrt_network_globals_ula_prefix
+      value: "{{ openwrt_network_globals_ula_prefix }}"
+  loop_control:
+    loop_var: setting
+    label: "{{ setting.name }}"
+
 - name: Set LAN IP address
   community.openwrt.uci:
     config: network

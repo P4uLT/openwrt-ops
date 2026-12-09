@@ -4,12 +4,14 @@
 - name: Validate static reservation fields
   ansible.builtin.assert:
     that:
-      - reservation.name | default(none) is string
-      - reservation.name is match('^[a-zA-Z0-9_]+$')
-      - reservation.mac | default(none) is string
-      - reservation.mac is match('^(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$')
-      - reservation.ip | default(none) is string
-      - reservation.ip | trim | length > 0
+      # String guards first: a null or missing value must fail cleanly, not
+      # raise a template error inside the match tests below.
+      - reservation.name | default('') is string
+      - reservation.name | default('') is match('^[a-zA-Z0-9_]+$')
+      - reservation.mac | default('') is string
+      - reservation.mac | default('') is match('^(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$')
+      - reservation.ip | default('') is string
+      - reservation.ip | default('') | trim | length > 0
     fail_msg: Static reservations need a UCI identifier, a single MAC, and a nonempty IP.
     quiet: true
   loop: "{{ openwrt_dhcp_static_hosts }}"
@@ -80,6 +82,38 @@
     loop_var: host_mac
     label: "{{ host_mac.host_match.reservation.name }}"
   when: not host_mac.skipped | default(false)
+
+# The creation fallback names the section after the reservation. A section
+# may already hold that identifier while carrying a different reservation:
+# the ensure path would adopt it and rewrite name, ip and mac. Refuse first.
+- name: Find sections whose identifier matches a new reservation
+  community.openwrt.uci:
+    config: dhcp
+    command: find_all
+    type: host
+    find:
+      .name: "{{ host_match.reservation.name }}"
+  loop: "{{ openwrt_dhcp_host_matches.results }}"
+  loop_control:
+    loop_var: host_match
+    label: "{{ host_match.reservation.name }}"
+  when: host_match.result_list | length == 0
+  register: openwrt_dhcp_id_matches
+  changed_when: false
+
+- name: Refuse an identifier another reservation already holds
+  ansible.builtin.assert:
+    that: id_match.result_list | default([]) | length == 0
+    fail_msg: >-
+      DHCP section identifier '{{ id_match.host_match.reservation.name }}'
+      already exists with a different reservation. Choose another
+      reservation name.
+    quiet: true
+  loop: "{{ openwrt_dhcp_id_matches.results }}"
+  loop_control:
+    loop_var: id_match
+    label: "{{ id_match.host_match.reservation.name }}"
+  when: not id_match.skipped | default(false)
 
 - name: Set DHCP start address
   community.openwrt.uci:

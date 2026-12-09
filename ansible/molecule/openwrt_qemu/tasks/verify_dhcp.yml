@@ -119,11 +119,25 @@
       ip: '192.0.2.43'
     autocommit: true
 
+- name: Add a named section another device already uses
+  community.openwrt.uci:
+    config: dhcp
+    command: ensure
+    type: host
+    name: lab_hijack
+    value:
+      name: lab_other_host
+      mac: '02:00:00:43:00:0e'
+      ip: '192.0.2.45'
+    autocommit: true
+
 - name: Check that the role refuses conflicting reservations before writing
   ansible.builtin.include_tasks: tasks/verify_dhcp_refusal.yml
   loop:
     - { name: lab_camera, mac: '02:00:00:43:00:0b', message: 'Multiple DHCP reservations' }
     - { name: lab_printer, mac: '02:00:00:43:00:0d', message: 'does not have the requested single MAC' }
+    - { name: lab_hijack, mac: '02:00:00:43:00:0f', message: 'already exists with a different reservation' }
+    - { name: null, mac: '02:00:00:43:00:10', message: 'Static reservations need a UCI identifier' }
   loop_control:
     loop_var: lab_dhcp_conflict
-    label: "{{ lab_dhcp_conflict.name }}"
+    label: "{{ lab_dhcp_conflict.name | default('unnamed') }}"

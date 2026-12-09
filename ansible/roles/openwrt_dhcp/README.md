@@ -54,4 +54,9 @@ openwrt_dhcp_static_hosts:
 - Use the existing reservation name when importing. This role does not
   reconcile reservations with different names for the same MAC. Do not edit
   or reorder DHCP sections while the role runs.
+- A reservation name is also refused when a UCI section already holds that
+  identifier with a different reservation: the role never adopts a section
+  belonging to another host.
+- A matching reservation that carries no MAC address aborts the run rather
+  than being adopted.
 - Changes are committed and dnsmasq is restarted only when settings change

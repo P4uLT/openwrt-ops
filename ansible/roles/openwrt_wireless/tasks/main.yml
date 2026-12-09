@@ -1,28 +1,7 @@
 ---
-# openwrt_wireless - Configure OpenWrt wireless radios
-#
-# A radio is two UCI sections. The wifi-device owns the hardware and carries
-# country, channel and disabled. The wifi-iface owns the network and carries
-# ssid and mode. Neither schema carries the other's options, so writing ssid
-# onto the device puts it where wifi-scripts never reads it.
-#
-# The device option of an interface is never written. wireless.uc reads it
-# with parse_array and supports MLO, while libuci replaces a list with a
-# scalar option, so rewriting the link on every convergence could flatten a
-# deliberate multi-device interface. The role reads the link and compares it
-# to the declared device instead.
-#
-# Nothing here creates a section. A skeleton wifi-device without type, phy
-# and path, or an interface without a network and no security, is not a
-# configuration worth having, and creating one belongs to a contract where
-# the link is stated at creation time.
-#
-# Every lookup below is a find_all. It matches the section name UCI exposes
-# as '.name', or the values of one option, and it returns an empty list
-# rather than failing when nothing matches. That is what lets an identifier
-# the guest does not carry become a skip instead of an error, and it means no
-# read here can fail for a missing option. The cost is that a configuration
-# which will not load also matches nothing, so the load is checked first.
+# Write radio settings to wifi-device and SSID/mode to wifi-iface.
+# Require existing sections. Never rewrite the iface's device link: a
+# scalar write can flatten a list used for multi-link operation (MLO).
 
 # Every fact below accumulates across loop iterations, and a set_fact survives
 # into the next play of the same run. Without this reset, converging the role
@@ -54,13 +33,8 @@
     index_var: entry_index
     label: "entry {{ loop.index }}"
   vars:
-    # UCI reads a null, an empty string and a number as loss of the option or
-    # as a list mutation, so each value is checked for the type it has to be.
-    # The message names the field and the requirement, never the value: an
-    # entry can carry an SSID, and a validation error is the wrong place to
-    # repeat it.
-    # One template, one closing brace pair: a folded block that closes early
-    # ends the expression and leaves the rest as literal text.
+    # Report the invalid field, not the value. UCI can treat an invalid
+    # value as a deletion or list update.
     problems: >-
       {{ ([] if radio.device is defined and radio.device is string
       and radio.device | trim | length > 0
@@ -105,32 +79,10 @@
     openwrt_wireless_ifaces: >-
       {{ openwrt_wireless_radios | map(attribute='iface') | unique | list }}
 
-# find_all answers a lookup that matches nothing with an empty list, which is
-# indistinguishable from a configuration that failed to load: the module reads
-# the whole package with get_all and treats a null as an empty set. Without a
-# load check, a guest the role cannot read reports every entry as a radio it
-# cannot verify, which is the wrong sentence for the wrong reason.
-#
-# Two measurements set the check below. `uci -q show wireless` exits 1 on
-# content UCI cannot parse, which is the failure the lookups would otherwise
-# read as no matches. It exits 0 on a file that is not there, reading a missing
-# package as empty, so a guest with no wireless configuration at all is still
-# reported as a set of radios the role cannot verify. That boundary is stated
-# in the README rather than papered over: the alternative is a file-existence
-# module, and this guest has no Python for one to run on.
-#
-# The show dumps every section of the package, keys included, so its output is
-# suppressed and only its exit status is read. The failure is then raised by a
-# separate task, for two reasons. A refused run has to say which check refused,
-# and a bare "non-zero return code" cannot. And the message has to name the
-# cause without carrying any of the configuration, which it does by reading only
-# the exit status. no_log suppresses this task's own output; it does not reach
-# the task that follows, so the refusal is legible.
-#
-# check_mode: false for the same reason as the reload check below: this module
-# declares no check-mode support, so under --check it reports skipped with no
-# exit status and the assertion below would refuse a configuration nothing ever
-# read. The show changes nothing.
+# find_all returns no matches for an unreadable package. Check that UCI can
+# load it first. On this image a missing file loads as empty, not as an error.
+# Hide the output because it can contain keys. Run this read during --check:
+# community.openwrt.command would otherwise skip it without an exit status.
 - name: Check whether the wireless configuration can be loaded
   community.openwrt.command:
     cmd: uci -q show wireless
@@ -141,12 +93,7 @@
   check_mode: false
   when: openwrt_wireless_radios | length > 0
 
-# A command that never ran has no exit status, and treating a missing one as
-# success would let the run proceed on a configuration nothing ever read. The
-# assertion requires one, so an absent status refuses. A configuration that is
-# genuinely absent is not refused: uci really does return 0 there and reads the
-# package as empty, so the role reports no eligible targets rather than
-# refusing.
+# Require an explicit success status. A skipped or failed probe may omit rc.
 - name: Refuse a wireless configuration UCI cannot load
   ansible.builtin.assert:
     that:
@@ -185,17 +132,8 @@
     label: "{{ item.iface }}"
   changed_when: false
 
-# Which interfaces carry a device option at all. This is a presence lookup:
-# matching an option with no value to compare against asks only whether the
-# section has it, so an interface with no link is a match that never happens
-# rather than a read that fails.
-#
-# This is the only lookup that does not loop over the radio list, so it is the
-# one that would still reach the guest when there is nothing to declare. The
-# other three take their work from the list and run zero iterations on an
-# empty one. The guard makes an empty list mean no UCI call at all, the same as
-# the load check above. Nothing downstream reads this result except inside a
-# loop over that same list, so leaving it unset on an empty list is safe.
+# A presence lookup lets a missing device link produce a skip instead of a
+# failed read. Guard this non-looping lookup so [] makes no UCI calls.
 - name: Find the interfaces that carry a device option
   community.openwrt.uci:
     config: wireless
@@ -206,11 +144,8 @@
   changed_when: false
   when: openwrt_wireless_radios | length > 0
 
-# Which interfaces link to exactly the declared device. UCI compares the
-# option's value as a list against the declared device wrapped in one, so a
-# scalar link and a single-item list match, and an MLO interface linked to two
-# radios does not. This is the comparison the role makes; it never rewrites
-# the option.
+# UCI compares links as lists: a scalar or one-item list matches, but a
+# multi-device link does not.
 - name: Find the interfaces that link to each declared device
   community.openwrt.uci:
     config: wireless
@@ -288,39 +223,11 @@
       {% endfor %}
   when: openwrt_wireless_skipped | length > 0
 
-# The role's promise includes activation. wifi-scripts provides /sbin/wifi and
-# its reload verb is the only way to ask a router to pick up what was written,
-# so the role checks that binary before the first write, and only when it was
-# asked to apply and has an entry it can actually write.
-#
-# The guard is the actionable list, not the declared one. A run whose every
-# entry is skipped writes nothing and activates nothing, so refusing there
-# would turn the documented skip into a fatal error for a prerequisite the run
-# never needed.
-#
-# The failure this guards against is quiet. A commit succeeds, the reload fails,
-# and the writes stay. The next apply finds the configuration already matching,
-# notifies nothing, and the activation never happens. Refusing before the first
-# write is what stops that becoming a configuration the operator believes is
-# live. It catches a missing binary only: a binary that exists but fails to
-# reload still lands in that trap, which is a documentation item rather than
-# something this check solves. Checking the binary promises nothing about a
-# future reload succeeding.
-#
-# The check is a shell test rather than a file module because an OpenWrt guest
-# has no Python for one to run on, and the shell form does not depend on
-# /bin/test existing at that exact path. test -x reports 0 for executable and 1
-# for absent. Any other status, or no status at all, means the check itself did
-# not run, and that is refused rather than read as absent: a missing
-# prerequisite is a different sentence from a router the controller could not
-# reach, and an unreachable router never gets here because the module cannot
-# return.
-#
-# check_mode: false is not cosmetic. This module declares no check-mode support,
-# so under --check it reports skipped with no exit status at all, and the
-# refusal below would read that as a prerequisite it could not establish. The
-# check changes nothing, so running it for real is both safe and the only way to
-# get an answer.
+# Check /sbin/wifi before writing only if apply is on and a pair is actionable.
+# Use the shell's test; /bin/test need not exist. Status 1 means non-executable;
+# another nonzero or missing status means the check could not answer.
+# The probe does not mutate state and must also run during --check.
+# This catches a missing executable, not a reload failure after commit.
 - name: Check whether the router can be asked to reload its radios
   community.openwrt.command:
     cmd: test -x /sbin/wifi
@@ -360,24 +267,8 @@
     - openwrt_wireless_actionable | length > 0
     - openwrt_wireless_reload_check.rc | default(-1) not in [0, 1]
 
-# Every option the entry owns, on the section that owns it. Spelled out
-# instead of left to the module's default command, and the device option is
-# absent from this list by construction.
-#
-# country has three intentions and they are kept apart. Absent means leave
-# whatever the router stores alone. A non-blank string means write it. An
-# empty string means remove the stored setting, which is what the role does
-# with a delete; a null or a blank string was refused during validation, so
-# an accidental value can never reach here as a removal.
-#
-# The two country intentions are separate entries, not one entry with a
-# command chosen between them. The delete carries no value at all: the module
-# reads a delete's value as a list index and refuses anything that is not one,
-# so an empty string would not remove the option but fail.
-#
-# That note lives outside the expression on purpose. A '#' inside a folded
-# Jinja expression is a syntax error rather than a comment: a block scalar
-# keeps it as text and Jinja parses it.
+# Skip country when omitted and delete its override for an explicit empty
+# string. DELETE must omit value: the module interprets it as a list index.
 - name: Describe the option each actionable entry owns and the section owning it
   ansible.builtin.set_fact:
     openwrt_wireless_writes: >-

@@ -7,19 +7,8 @@
     command: commit
   listen: Commit and reload wireless
 
-# The commit still runs when the role is only staging. Only the reload is
-# skipped, so a staged configuration is on disk and takes effect on the next
-# reload or reboot.
-#
-# Upstream ships no /etc/init.d/wireless, so a service reload addresses nothing.
-# wifi-scripts provides /sbin/wifi, whose reload verb delegates to netifd and is
-# a global network reload rather than a per-radio one. Calling ubus by hand would
-# add nothing.
-#
-# No changed_when here. The handler is notified only by a write that changed
-# something, so a run that notifies it did reload, and hiding that would make a
-# real change read as a no-op. The role checks the binary before it writes, so a
-# router without it never reaches this task with an apply requested.
+# Commit in both modes. In apply mode, /sbin/wifi requests a global reload
+# from netifd. Keep the command's change and failure result.
 - name: Reload the wireless configuration
   community.openwrt.command:
     cmd: /sbin/wifi reload

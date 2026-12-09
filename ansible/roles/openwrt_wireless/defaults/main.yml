@@ -6,6 +6,11 @@
 # next reload or reboot instead. Preparing a configuration to apply later is
 # a real operational need, and it is also what lets a device without
 # wifi-scripts be configured at all.
+#
+# When true the role checks that /sbin/wifi is executable before it writes
+# anything, and refuses if it is not. Committing a configuration the router
+# cannot be asked to reload would leave it in a state its own next run calls
+# correct.
 openwrt_wireless_apply: true
 
 # The radios the role manages. Empty by default: the role carries no hardware

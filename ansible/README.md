@@ -14,7 +14,8 @@ functional area of `/etc/config/`: [openwrt_system](roles/openwrt_system/README.
 [openwrt_firewall](roles/openwrt_firewall/README.md),
 [openwrt_wireless](roles/openwrt_wireless/README.md), and
 [openwrt_bgp](roles/openwrt_bgp/README.md).
-The QEMU lab converges `openwrt_system` only; the other roles have no guest
+The QEMU lab converges `openwrt_system`, `openwrt_firewall` and
+`openwrt_wireless` against synthetic fixtures; the other roles have no guest
 proof yet.
 
 ## Run the offline controller checks
@@ -69,7 +70,7 @@ recipe alone to retain its environment and preconditions.
 | `ansible:lab-lint` | `uv run ansible-lint molecule/openwrt ../examples/ansible/lab/roles` | The scenario and fixture role pass lint. This task does not start a guest. |
 | `ansible:lab` | `build:bin` and `ansible:lab-lint` as prerequisites, then `uv run --group lab molecule test --scenario-name openwrt` | The frozen [Podman lab gate](../examples/ansible/lab/README.md#run-the-podman-lab) checks guest isolation, convergence, recovery, and cleanup. |
 | `ansible:lab-qemu-lint` | `uv run ansible-lint molecule/openwrt_qemu roles/` | The QEMU scenario and every tracked role pass lint. This task does not start a guest. |
-| `ansible:lab-qemu` | `ansible:lab-qemu-lint` as a prerequisite, then `uv run --group lab molecule test --scenario-name openwrt_qemu` | The opt-in [QEMU lab gate](../examples/ansible/lab/README.md#run-the-qemu-lab) boots one disposable OpenWrt VM, converges and verifies native system settings, and destroys the guest. |
+| `ansible:lab-qemu` | `ansible:lab-qemu-lint` as a prerequisite, then `uv run --group lab molecule test --scenario-name openwrt_qemu` | The opt-in [QEMU lab gate](../examples/ansible/lab/README.md#run-the-qemu-lab) boots one disposable OpenWrt VM, converges the system, firewall and wireless roles on synthetic fixtures, and destroys the guest. |
 
 Checks use `UV_OFFLINE=true`, `UV_FROZEN=true`, `UV_NO_SYNC=true`, and
 `UV_PYTHON_DOWNLOADS=never`. The play and lint recipes use the repository's

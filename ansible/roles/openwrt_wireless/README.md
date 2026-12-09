@@ -8,7 +8,7 @@ network. This role writes each option to the section that owns it.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `openwrt_wireless_apply` | `true` | Whether the role applies what it writes. When `false` it writes and commits but does not reload |
+| `openwrt_wireless_apply` | `true` | Whether the role reloads after committing. When `false` it writes and commits but does not reload; when `true` it first requires `/sbin/wifi` |
 | `openwrt_wireless_radios` | `[]` | The radios to manage. An empty list makes the role do nothing |
 
 Each entry of `openwrt_wireless_radios` names two sections that already
@@ -80,6 +80,49 @@ the active regulatory domain is reset: that is decided by `wifi-scripts` and
 by host firmware, and a device without `wifi-scripts` has no domain to reset.
 A null or a whitespace-only `country` is refused, not treated as a removal.
 
+## Applying and staging
+
+A converged run writes, commits, and then reloads. The commit runs whenever a
+write changed something. The reload runs only when `openwrt_wireless_apply` is
+`true`, so a run that changed nothing reloads nothing.
+
+Upstream ships no `/etc/init.d/wireless`, so the reload is not a service
+reload. `wifi-scripts` provides `/sbin/wifi`, and the role runs
+`/sbin/wifi reload`. That verb delegates to netifd, so it is a **global
+network reload**, not a reload of the radios this role manages: every
+interface on the router is reloaded too.
+
+### The preflight
+
+When `openwrt_wireless_apply` is `true` and the radio list is not empty, the
+role checks that `/sbin/wifi` is executable **before it writes anything**, and
+refuses if it is not. An empty list is a no-op and never reaches the check.
+
+The check exists for a quiet failure. A commit succeeds, the reload fails, and
+the writes stay. The next run finds the configuration already matching,
+notifies no handler, and the activation never happens: the router reads as
+converged while still running the old configuration. Refusing before the first
+write is what keeps that from becoming a configuration an operator believes is
+live.
+
+The check proves the binary is there and executable. It proves **nothing**
+about whether a later reload succeeds. A valid binary can still fail to reload,
+and that failure is not rolled back: the commit has already happened, and
+rerunning the role does not retry the reload, because nothing changed. Arrange
+a reload or a reboot separately when that matters.
+
+### Staging
+
+With `openwrt_wireless_apply: false` the role writes and commits and does not
+reload. The configuration is on disk but not active, and it takes effect on
+the next reload or reboot. That is a supported way to prepare a router, and it
+is also what lets a device without `wifi-scripts` be configured at all.
+
+Staging persists. Switching `openwrt_wireless_apply` to `true` later will not
+schedule a reload on its own, because a run with no UCI change notifies
+nothing. An operator who staged deliberately has to arrange the reload or the
+reboot themselves.
+
 ## What the role does not do
 
 **It does not create sections.** It manages existing ones. A `wifi-device`
@@ -135,11 +178,9 @@ one radio need a role change, not a longer list.
   whole section, including options this role never writes, and an interface
   carries an encryption key. Suppressing it on every write is what keeps a key
   out of a run log even when the operator runs with `--diff`.
-- Changes are committed only when a write changed something.
-- With `openwrt_wireless_apply: false` the configuration is on disk but not
-  active. It takes effect on the next reload or reboot. That is a supported
-  way to prepare a router, and it is also what lets a device without
-  `wifi-scripts` be configured at all.
+- Changes are committed only when a write changed something, and the reload
+  only when the role was asked to apply. See
+  [applying and staging](#applying-and-staging).
 - Section names may not contain a hyphen. UCI rejects one and takes the whole
   configuration file down with it.
 - One radio is a supported invocation. A run that names a single radio leaves

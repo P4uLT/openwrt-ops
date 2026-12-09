@@ -674,6 +674,11 @@
     - name: Restore the fixture and drop what it left pending
       ansible.builtin.include_tasks: tasks/wireless_restore.yml
 
+# The second refusal is environmental rather than about the entry: the role
+# promises to activate what it writes, and this guest carries no /sbin/wifi.
+- name: Refuse to apply where the router carries no /sbin/wifi
+  ansible.builtin.include_tasks: tasks/wireless_preflight.yml
+
 - name: Prove the three country intentions are kept apart
   ansible.builtin.include_tasks: tasks/wireless_country.yml
 

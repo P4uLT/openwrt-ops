@@ -44,7 +44,9 @@ Two consequences follow:
 
 ## Notes
 
-- Valid policies: `ACCEPT`, `REJECT`, `DROP`
+- Valid policies: `ACCEPT`, `REJECT`, `DROP`. An empty or null value is refused
+  before anything is written: an explicit set with nothing to write deletes the
+  option rather than setting it
 - Default configuration is secure: WAN input and forward are rejected
 - Changing WAN input to `ACCEPT` exposes the router to the internet
 - This role only configures zone policies; detailed rules require additional configuration

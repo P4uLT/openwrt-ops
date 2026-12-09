@@ -1,0 +1,142 @@
+---
+# The shared half of every firewall refusal case: run the role, keep its
+# refusal, require that the refused run changed nothing, and put the fixture
+# back.
+#
+# The caller disturbs the fixture, or the role's input, and commits whatever it
+# did. It then includes this file with three variables:
+#
+#   lab_case_what      names the case in every message
+#   lab_case_refusals  fragments the refusal has to contain, one per entry
+#   lab_case_vars      the six role variables the case is given
+#
+# The role is given a LAN policy that differs from the fixture, so a partial
+# apply would change the file. That is what makes the comparison below about
+# ordering rather than about a zone that could not be written at all.
+#
+# Both halves of "changed nothing" are needed. The delta says what the run
+# asked UCI to change; the file says whether it committed it. A run that wrote
+# and committed would leave an empty delta and a changed file, so only the two
+# together pin the claim.
+
+- name: Converge the firewall role and keep its refusal
+  block:
+    - name: Read the firewall configuration before {{ lab_case_what }}
+      community.openwrt.slurp:
+        src: "{{ lab_firewall_config }}"
+      register: lab_case_file_before
+      changed_when: false
+
+    # A pending change is merged over the file by every later read, so a case
+    # that left one behind would not be measuring the refused run alone.
+    - name: Read what is pending before {{ lab_case_what }}
+      community.openwrt.command:
+        cmd: uci changes firewall
+      register: lab_case_delta_before
+      changed_when: false
+
+    - name: Check the guest holds no pending firewall change
+      ansible.builtin.assert:
+        that:
+          - lab_case_delta_before.stdout | trim | length == 0
+        # The count comes from a regex, not from stdout_lines: this module
+        # returns stdout and stderr only, so a missing key would raise where a
+        # refusal belongs. The pattern takes every non-empty line.
+        fail_msg: >-
+          The guest holds
+          {{ lab_case_delta_before.stdout | regex_findall('(?m)^.+$') | length }}
+          pending firewall changes before {{ lab_case_what }}, so the comparison
+          below would not measure the refused run alone.
+        quiet: true
+
+    # Only the role call is rescued. A setup fault in the caller would
+    # otherwise pass as evidence that the role refused.
+    - name: Run the role and keep whatever it reported
+      block:
+        # Spelled out per key rather than passed as one templated dictionary:
+        # `vars` takes a mapping, and the caller stays free to hand the role a
+        # different value for any one of the six.
+        - name: Converge the firewall role for {{ lab_case_what }}
+          ansible.builtin.include_role:
+            name: openwrt_firewall
+          vars:
+            openwrt_firewall_lan_input: "{{ lab_case_vars.openwrt_firewall_lan_input }}"
+            openwrt_firewall_lan_output: "{{ lab_case_vars.openwrt_firewall_lan_output }}"
+            openwrt_firewall_lan_forward: "{{ lab_case_vars.openwrt_firewall_lan_forward }}"
+            openwrt_firewall_wan_input: "{{ lab_case_vars.openwrt_firewall_wan_input }}"
+            openwrt_firewall_wan_output: "{{ lab_case_vars.openwrt_firewall_wan_output }}"
+            openwrt_firewall_wan_forward: "{{ lab_case_vars.openwrt_firewall_wan_forward }}"
+
+        - name: Record that the role applied instead of refusing
+          ansible.builtin.set_fact:
+            lab_case_refusal: ''
+
+      rescue:
+        # The role refuses from a looped assert, so the message lives in the
+        # per-item results, not in the loop wrapper's own message.
+        - name: Keep the refusal the role raised
+          ansible.builtin.set_fact:
+            lab_case_refusal: >-
+              {{ ((ansible_failed_result.results
+              | default([ansible_failed_result]))
+              | map(attribute='msg') | select('string') | list) | join(' ~ ') }}
+          changed_when: false
+
+    # Each fragment is matched on its own, so one case cannot pass on a message
+    # that happened to contain part of another case's sentence.
+    - name: Check the refusal matches what the case expects
+      ansible.builtin.assert:
+        that:
+          - fragment in lab_case_refusal
+        fail_msg: >-
+          The role refused {{ lab_case_what }} with '{{ lab_case_refusal }}',
+          which does not say '{{ fragment }}'.
+        quiet: true
+      loop: "{{ lab_case_refusals }}"
+      loop_control:
+        loop_var: fragment
+
+    - name: Read the firewall configuration after the role ran
+      community.openwrt.slurp:
+        src: "{{ lab_firewall_config }}"
+      register: lab_case_file_after
+      changed_when: false
+
+    - name: Read what is pending after the role ran
+      community.openwrt.command:
+        cmd: uci changes firewall
+      register: lab_case_delta_after
+      changed_when: false
+
+    # The file and the delta are reported together rather than as two
+    # assertions, because the pair is one claim: a run that wrote and committed
+    # fails the delta half and passes the file half, and the operator needs to
+    # see both to know which happened.
+    - name: Check the refused run changed no policy and staged none
+      ansible.builtin.assert:
+        that:
+          - lab_case_file_after.content == lab_case_file_before.content
+          - lab_case_delta_after.stdout | trim | length == 0
+        fail_msg: >-
+          The refused {{ lab_case_what }} left
+          {{ lab_case_delta_after.stdout | regex_findall('(?m)^.+$') | length }}
+          pending firewall changes, and
+          {{ 'changed ' + lab_firewall_config + ' too'
+          if lab_case_file_after.content != lab_case_file_before.content
+          else 'did not change ' + lab_firewall_config }}.
+        quiet: true
+  # Every case disturbs something, so the restore runs whether or not the
+  # refusal was raised. The revert matters as much as the copy: the guest keeps
+  # pending changes in /tmp/.uci, a read merges them over the file, and a later
+  # commit would write them back over the restored fixture.
+  always:
+    - name: Restore the firewall fixture
+      community.openwrt.copy:
+        src: "{{ lab_firewall_fixture }}"
+        dest: "{{ lab_firewall_config }}"
+        mode: '0644'
+
+    - name: Discard the firewall changes the restore left pending
+      community.openwrt.uci:
+        config: firewall
+        command: revert

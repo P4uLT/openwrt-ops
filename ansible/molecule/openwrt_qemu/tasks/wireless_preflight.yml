@@ -1,30 +1,29 @@
 ---
 # The role's promise includes activation. wifi-scripts provides /sbin/wifi and
-# its reload verb is how the role activates what it writes, so the role checks
-# that binary before it mutates anything and refuses when it is absent.
-# Committing a configuration the router cannot be asked to reload is the trap
-# the check exists for: the next apply finds the configuration already matching
-# and notifies nothing, so the activation never happens.
+# its reload verb is how the role activates what it writes, so it checks that
+# binary before the first write and refuses when it is absent.
 #
 # This pinned image has no /sbin/wifi, so the refusal is the case provable
-# here. A successful reload is not, and the report says so rather than
-# implying the positive path is covered.
+# here. A successful reload is not, and the report says so rather than implying
+# the positive path is covered.
 #
-# The entry below differs from the fixture on every option the role writes, so
-# a run that got past the check would leave a delta and change the committed
-# file. The delta and the committed file are both checked: a refusal that
-# wrote and committed would pass a delta check alone.
+# Two cases, because the guard has two halves. A well-formed entry that
+# differs from the fixture on every option the role writes must refuse. An
+# entry the guest cannot resolve must skip and converge instead: that run
+# writes nothing and activates nothing, so refusing there would turn the
+# documented skip into a fatal error for a prerequisite it never needed.
 #
-# openwrt_wireless_apply is deliberately not passed. The refusal only happens
-# when the role is applying, so passing it would prove nothing; leaving it out
-# is what shows the default is to apply.
+# Neither case passes openwrt_wireless_apply. The refusal only happens when the
+# role is applying, so passing it would prove nothing; leaving it out is what
+# shows the default is to apply.
 
-# The refusal case below cannot tell "the binary is absent" from "this command
-# form never reports success". Both produce a refusal here, and only the second
-# would break every router that does carry wifi-scripts, turning a refusal into
-# a false one. The role looks for the binary with a shell test, so the same form
-# is run against a path this guest does carry and has to return 0. This checks
-# the check, not the role.
+# ---- the check form itself -------------------------------------------------
+#
+# A refusal cannot tell "the binary is absent" from "this command form never
+# reports success". Both produce a refusal, and only the second would be a
+# false one on every router that does carry wifi-scripts. The role looks for
+# the binary with a shell test, so the same form runs against a path this guest
+# does carry and has to return 0. This checks the check, not the role.
 - name: Check the preflight command form can report success on this guest
   community.openwrt.command:
     cmd: test -x /sbin/reboot
@@ -45,6 +44,7 @@
       the binary is missing.
     quiet: true
 
+# ---- a valid pair, applying ------------------------------------------------
 - name: Put the fixture back before the applying run measures anything
   ansible.builtin.include_tasks: tasks/wireless_restore.yml
 
@@ -98,25 +98,24 @@
               | map(attribute='msg') | select('string') | list) | join(' ~ ') }}
           changed_when: false
 
-    # Naming the binary is the contract. A role that refused for some other
-    # reason at the same point would pass a bare "the play failed" check.
-    - name: Check the role refused for the missing reload primitive
+    # The whole sentence is matched, not just the binary's name. A role that
+    # reported the check as unanswered, or refused at another task whose message
+    # happened to mention /sbin/wifi, would pass a substring test and tell the
+    # operator the wrong thing.
+    - name: Check the role refused because /sbin/wifi is not executable
       ansible.builtin.assert:
         that:
-          - lab_wireless_apply_refusal | length > 0
           - >-
-            '/sbin/wifi' in lab_wireless_apply_refusal
-          # The entry is well formed and the configuration loads, so the two
-          # checks that run before the preflight cannot be what refused.
+            '/sbin/wifi is not executable' in lab_wireless_apply_refusal
+          # The entry is well formed and the configuration loads, so the only
+          # check left to refuse is the reload prerequisite.
           - openwrt_wireless_skipped | default([]) | length == 0
-          - openwrt_wireless_writes | default([]) | length == 0
         fail_msg: >-
-          The role did not refuse for a missing /sbin/wifi. It reported
-          '{{ lab_wireless_apply_refusal }}', with
-          {{ openwrt_wireless_skipped | default([]) | length }} skips and
-          {{ openwrt_wireless_writes | default([]) | length }} writes prepared,
-          so it either applied a configuration it cannot activate or refused
-          for another reason.
+          The role did not refuse because /sbin/wifi is not executable. It
+          reported '{{ lab_wireless_apply_refusal }}', with
+          {{ openwrt_wireless_skipped | default([]) | length }} skips, so it
+          either applied a configuration it cannot activate or refused for
+          another reason.
         quiet: true
 
     - name: Fingerprint the committed configuration after the applying run
@@ -131,6 +130,86 @@
         lab_delta_expected: []
   # The fixture is disturbed by this case, so the restore runs whether or not
   # the refusal was raised.
+  always:
+    - name: Restore the fixture and drop what it left pending
+      ansible.builtin.include_tasks: tasks/wireless_restore.yml
+
+# ---- every entry skipped, applying ----------------------------------------
+#
+# The declared device exists on the guest and the declared interface does not,
+# so the entry is skipped for a stated reason and the run has nothing it can
+# write. With nothing actionable there is nothing to activate, and the reload
+# prerequisite must not become a reason to fail the run.
+- name: Skip an unverifiable entry without refusing for the missing binary
+  block:
+    - name: Put the fixture back before the skipping run measures anything
+      ansible.builtin.include_tasks: tasks/wireless_restore.yml
+
+    - name: Check nothing is pending before the skipping run disturbs
+      ansible.builtin.include_tasks: tasks/wireless_delta_guard.yml
+      vars:
+        lab_delta_guard_what: the all-skipped applying run
+
+    - name: Fingerprint the committed configuration before the skipping run
+      ansible.builtin.include_tasks: tasks/wireless_file_snapshot.yml
+      vars:
+        lab_snapshot_slot: before
+
+    - name: Converge the unverifiable entry and keep whatever it reported
+      block:
+        - name: Converge an entry whose interface the guest does not carry
+          ansible.builtin.include_role:
+            name: openwrt_wireless
+          vars:
+            openwrt_wireless_radios:
+              - "{{ lab_wireless_unresolvable_entry }}"
+
+        - name: Record that the role refused instead of skipping
+          ansible.builtin.set_fact:
+            lab_wireless_skip_refusal: ''
+
+      rescue:
+        - name: Keep the refusal the role raised
+          ansible.builtin.set_fact:
+            lab_wireless_skip_refusal: >-
+              {{ ((ansible_failed_result.results
+              | default([ansible_failed_result]))
+              | map(attribute='msg') | select('string') | list) | join(' ~ ') }}
+          changed_when: false
+
+    # The reason list is compared whole. Indexing into the skips would raise
+    # where a refusal belongs, and a role that skipped the entry for a
+    # different reason has to fail rather than pass on a length check.
+    - name: Check the skipping run reported its skip and did not refuse
+      ansible.builtin.assert:
+        that:
+          - lab_wireless_skip_refusal | length == 0
+          - >-
+            openwrt_wireless_skipped | default([])
+            | map(attribute='reason') | list
+            == [lab_wireless_unresolvable_entry.reason]
+          - openwrt_wireless_writes | default([]) | length == 0
+        fail_msg: >-
+          The all-skipped run did not behave as a skip. It reported
+          '{{ lab_wireless_skip_refusal }}' where it was expected to converge,
+          with skips
+          {{ openwrt_wireless_skipped | default([]) | map(attribute='reason')
+          | list }} where
+          {{ lab_wireless_unresolvable_entry.reason }} was expected, and
+          {{ openwrt_wireless_writes | default([]) | length }} writes prepared.
+        quiet: true
+
+    - name: Fingerprint the committed configuration after the skipping run
+      ansible.builtin.include_tasks: tasks/wireless_file_snapshot.yml
+      vars:
+        lab_snapshot_slot: after
+
+    - name: Prove the skipping run changed nothing
+      ansible.builtin.include_tasks: tasks/wireless_delta.yml
+      vars:
+        lab_delta_what: the all-skipped applying run
+        lab_delta_expected: []
+  # Both halves live in one file so a block cannot remember half of it.
   always:
     - name: Restore the fixture and drop what it left pending
       ansible.builtin.include_tasks: tasks/wireless_restore.yml

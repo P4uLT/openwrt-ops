@@ -62,6 +62,30 @@ lab_firewall_desired:
     output: ACCEPT
     forward: DROP
 
+# The six variables the firewall refusal cases hand the role, spelled flat
+# because that is the role's interface. Five of them differ from what the
+# fixture seeds, so a role that wrote the entries it could before meeting a
+# refusal would change the file. The LAN input stays ACCEPT on both sides:
+# that is the policy the guest is reachable under, and the fixture already
+# seeds it that way.
+lab_firewall_refusal_vars:
+  openwrt_firewall_lan_input: ACCEPT
+  openwrt_firewall_lan_output: ACCEPT
+  openwrt_firewall_lan_forward: DROP
+  openwrt_firewall_wan_input: DROP
+  openwrt_firewall_wan_output: ACCEPT
+  openwrt_firewall_wan_forward: DROP
+
+# The two shapes of "nothing to write" the role has to refuse rather than
+# treat as a removal. Both are handed to the last of the six variables, so the
+# five valid policies before it would have been written by a role that
+# validated per write instead of up front.
+lab_firewall_invalid_policies:
+  - shape: an empty string
+    value: ''
+  - shape: a null
+    value: null
+
 # Synthetic fixture for the wireless role. The pinned image ships no
 # wifi-scripts, so /etc/config/wireless does not exist on the guest and the
 # fixture creates it. See the file for why the two radios are ordered and
@@ -215,6 +239,20 @@ lab_wireless_skip_entries:
 # The channel the valid pair is moved to during the skip run, so that a run
 # which skipped everything and converged nothing cannot pass by doing nothing.
 lab_wireless_skip_valid_channel: '11'
+# An entry that skips against the plain fixture, with no disturbance first.
+# The device is real and the interface is not, so the skip reason is the
+# interface one rather than the device one. It carries the same keys as a real
+# entry, including the reason the role has to report, and every value differs
+# from what the fixture seeds so a run that wrote instead of skipping would
+# leave a delta.
+lab_wireless_unresolvable_entry:
+  device: radio1
+  iface: lab_noiface
+  country: FR
+  channel: '11'
+  ssid: lab-desired-noiface
+  mode: ap
+  reason: no unique wifi-iface section is named lab_noiface
 # The keys the fixture seeds, per interface. Synthetic placeholders written to
 # look like the real thing so the preservation check is meaningful; the read
 # that compares them is suppressed so a real key never reaches a run log.

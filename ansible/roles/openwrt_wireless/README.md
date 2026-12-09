@@ -8,7 +8,7 @@ network. This role writes each option to the section that owns it.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `openwrt_wireless_apply` | `true` | Whether the role reloads after committing. When `false` it writes and commits but does not reload; when `true` it first requires `/sbin/wifi` |
+| `openwrt_wireless_apply` | `true` | Whether the role reloads after committing. When `false` it writes and commits but does not reload; when `true` it requires `/sbin/wifi` first, but only if it has something to write |
 | `openwrt_wireless_radios` | `[]` | The radios to manage. An empty list makes the role do nothing |
 
 Each entry of `openwrt_wireless_radios` names two sections that already
@@ -88,15 +88,23 @@ write changed something. The reload runs only when `openwrt_wireless_apply` is
 
 Upstream ships no `/etc/init.d/wireless`, so the reload is not a service
 reload. `wifi-scripts` provides `/sbin/wifi`, and the role runs
-`/sbin/wifi reload`. That verb delegates to netifd, so it is a **global
-network reload**, not a reload of the radios this role manages: every
-interface on the router is reloaded too.
+`/sbin/wifi reload`. That verb asks netifd to re-read its configuration, so it
+is a **global reload request**, not a reload of the radios this role manages.
+The role cannot say which interfaces that touches, and it makes no claim about
+their resulting state: association, band and channel selection are decided by
+`wifi-scripts` and by firmware, not by this role.
 
 ### The preflight
 
-When `openwrt_wireless_apply` is `true` and the radio list is not empty, the
-role checks that `/sbin/wifi` is executable **before it writes anything**, and
-refuses if it is not. An empty list is a no-op and never reaches the check.
+When `openwrt_wireless_apply` is `true` and the role has at least one entry it
+can write, it checks that `/sbin/wifi` is executable **before it writes
+anything**, and refuses if it is not.
+
+The guard is the entries the role can actually write, not the list it was
+given. A run whose every entry is skipped writes nothing and activates nothing,
+so refusing there would turn the documented [skip](#skips) into a fatal error
+for a prerequisite the run never needed. An empty list is a no-op and never
+reaches the check either.
 
 The check exists for a quiet failure. A commit succeeds, the reload fails, and
 the writes stay. The next run finds the configuration already matching,

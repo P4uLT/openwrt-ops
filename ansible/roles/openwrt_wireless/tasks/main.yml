@@ -105,66 +105,6 @@
     openwrt_wireless_ifaces: >-
       {{ openwrt_wireless_radios | map(attribute='iface') | unique | list }}
 
-# The role's promise includes activation. wifi-scripts provides /sbin/wifi and
-# its reload verb is the only way to ask a router to pick up what was written,
-# so the role checks that binary before it changes anything, and only when it
-# was asked to apply and has a radio to manage.
-#
-# The failure this guards against is quiet. A commit succeeds, the reload fails,
-# and the writes stay. The next apply finds the configuration already matching,
-# notifies nothing, and the activation never happens. Refusing before the first
-# write is what stops that becoming a configuration the operator believes is
-# live. It catches a missing binary only: a binary that exists but fails to
-# reload still lands in that trap, which is a documentation item rather than
-# something this check solves. Checking the binary promises nothing about a
-# future reload succeeding.
-#
-# The check is a shell test rather than a file module because an OpenWrt guest
-# has no Python for one to run on, and the shell form does not depend on
-# /bin/test existing at that exact path. test -x reports 0 for executable and 1
-# for absent. Any other status, or no status at all, means the check itself did
-# not run, and that is refused rather than read as absent: a missing
-# prerequisite is a different sentence from a router the controller could not
-# reach, and an unreachable router never gets here because the module cannot
-# return.
-- name: Check whether the router can be asked to reload its radios
-  community.openwrt.command:
-    cmd: test -x /sbin/wifi
-    uses_shell: true
-  register: openwrt_wireless_reload_check
-  changed_when: false
-  failed_when: false
-  when: openwrt_wireless_apply and openwrt_wireless_radios | length > 0
-
-# Two refusals, two messages, because a missing prerequisite and a check that
-# could not answer are different problems for the operator. default(-1) keeps an
-# absent exit status from raising a templating error where a refusal belongs.
-- name: Refuse to apply wireless changes without /sbin/wifi
-  ansible.builtin.fail:
-    msg: >-
-      /sbin/wifi is not executable on this router. wifi-scripts provides it and
-      its reload verb is how this role activates what it writes, so the role
-      refuses before writing anything rather than commit a configuration it
-      cannot be asked to reload. Install wifi-scripts, or set
-      openwrt_wireless_apply: false to stage the configuration without a reload.
-  when:
-    - openwrt_wireless_apply
-    - openwrt_wireless_radios | length > 0
-    - openwrt_wireless_reload_check.rc | default(-1) == 1
-
-- name: Refuse to apply wireless changes the check could not answer
-  ansible.builtin.fail:
-    msg: >-
-      The role could not establish whether /sbin/wifi is executable: the check
-      returned {{ openwrt_wireless_reload_check.rc | default('no exit status') }}
-      rather than the 0 or 1 that test -x reports. The role refuses before
-      writing anything rather than commit a configuration it cannot be asked to
-      reload.
-  when:
-    - openwrt_wireless_apply
-    - openwrt_wireless_radios | length > 0
-    - openwrt_wireless_reload_check.rc | default(-1) not in [0, 1]
-
 # find_all answers a lookup that matches nothing with an empty list, which is
 # indistinguishable from a configuration that failed to load: the module reads
 # the whole package with get_all and treats a null as an empty set. Without a
@@ -186,6 +126,11 @@
 # cause without carrying any of the configuration, which it does by reading only
 # the exit status. no_log suppresses this task's own output; it does not reach
 # the task that follows, so the refusal is legible.
+#
+# check_mode: false for the same reason as the reload check below: this module
+# declares no check-mode support, so under --check it reports skipped with no
+# exit status and the assertion below would refuse a configuration nothing ever
+# read. The show changes nothing.
 - name: Check whether the wireless configuration can be loaded
   community.openwrt.command:
     cmd: uci -q show wireless
@@ -193,13 +138,15 @@
   failed_when: false
   no_log: true
   changed_when: false
+  check_mode: false
   when: openwrt_wireless_radios | length > 0
 
-# The default is 1, not 0. A command that never ran has no exit status, and
-# treating a missing one as success would let the run proceed on a configuration
-# nothing ever read. default(1) refuses it, and still accepts the documented
-# absent-configuration case, where uci really does return 0 and reads the file
-# as empty: there the role reports no eligible targets rather than refusing.
+# A command that never ran has no exit status, and treating a missing one as
+# success would let the run proceed on a configuration nothing ever read. The
+# assertion requires one, so an absent status refuses. A configuration that is
+# genuinely absent is not refused: uci really does return 0 there and reads the
+# package as empty, so the role reports no eligible targets rather than
+# refusing.
 - name: Refuse a wireless configuration UCI cannot load
   ansible.builtin.assert:
     that:
@@ -340,6 +287,78 @@
       {{ skip.device }} / {{ skip.iface }}: {{ skip.reason }}
       {% endfor %}
   when: openwrt_wireless_skipped | length > 0
+
+# The role's promise includes activation. wifi-scripts provides /sbin/wifi and
+# its reload verb is the only way to ask a router to pick up what was written,
+# so the role checks that binary before the first write, and only when it was
+# asked to apply and has an entry it can actually write.
+#
+# The guard is the actionable list, not the declared one. A run whose every
+# entry is skipped writes nothing and activates nothing, so refusing there
+# would turn the documented skip into a fatal error for a prerequisite the run
+# never needed.
+#
+# The failure this guards against is quiet. A commit succeeds, the reload fails,
+# and the writes stay. The next apply finds the configuration already matching,
+# notifies nothing, and the activation never happens. Refusing before the first
+# write is what stops that becoming a configuration the operator believes is
+# live. It catches a missing binary only: a binary that exists but fails to
+# reload still lands in that trap, which is a documentation item rather than
+# something this check solves. Checking the binary promises nothing about a
+# future reload succeeding.
+#
+# The check is a shell test rather than a file module because an OpenWrt guest
+# has no Python for one to run on, and the shell form does not depend on
+# /bin/test existing at that exact path. test -x reports 0 for executable and 1
+# for absent. Any other status, or no status at all, means the check itself did
+# not run, and that is refused rather than read as absent: a missing
+# prerequisite is a different sentence from a router the controller could not
+# reach, and an unreachable router never gets here because the module cannot
+# return.
+#
+# check_mode: false is not cosmetic. This module declares no check-mode support,
+# so under --check it reports skipped with no exit status at all, and the
+# refusal below would read that as a prerequisite it could not establish. The
+# check changes nothing, so running it for real is both safe and the only way to
+# get an answer.
+- name: Check whether the router can be asked to reload its radios
+  community.openwrt.command:
+    cmd: test -x /sbin/wifi
+    uses_shell: true
+  register: openwrt_wireless_reload_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: openwrt_wireless_apply and openwrt_wireless_actionable | length > 0
+
+# Two refusals, two messages, because a missing prerequisite and a check that
+# could not answer are different problems for the operator. default(-1) keeps an
+# absent exit status from raising a templating error where a refusal belongs.
+- name: Refuse to apply wireless changes without /sbin/wifi
+  ansible.builtin.fail:
+    msg: >-
+      /sbin/wifi is not executable on this router. wifi-scripts provides it and
+      its reload verb is how this role activates what it writes, so the role
+      refuses before writing anything rather than commit a configuration it
+      cannot be asked to reload. Install wifi-scripts, or set
+      openwrt_wireless_apply: false to stage the configuration without a reload.
+  when:
+    - openwrt_wireless_apply
+    - openwrt_wireless_actionable | length > 0
+    - openwrt_wireless_reload_check.rc | default(-1) == 1
+
+- name: Refuse to apply wireless changes the check could not answer
+  ansible.builtin.fail:
+    msg: >-
+      The role could not establish whether /sbin/wifi is executable: the check
+      returned {{ openwrt_wireless_reload_check.rc | default('no exit status') }}
+      rather than the 0 or 1 that test -x reports. The role refuses before
+      writing anything rather than commit a configuration it cannot be asked to
+      reload.
+  when:
+    - openwrt_wireless_apply
+    - openwrt_wireless_actionable | length > 0
+    - openwrt_wireless_reload_check.rc | default(-1) not in [0, 1]
 
 # Every option the entry owns, on the section that owns it. Spelled out
 # instead of left to the module's default command, and the device option is

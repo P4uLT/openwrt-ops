@@ -141,16 +141,20 @@
 #
 # A Molecule converge that fails aborts the whole test sequence, so a role
 # that must fail runs inside a block with a rescue and the failure is asserted
-# instead of propagating. Each case disturbs the fixture, requires the refusal,
-# requires that the refused run changed nothing, and restores the fixture
-# whatever happened.
+# instead of propagating. Each case disturbs the fixture or the role's input,
+# requires its own refusal message, requires that the refused run changed
+# nothing, and restores the fixture whatever happened. tasks/firewall_refusal.yml
+# holds the half every case shares, so the disturbance and the expectation stay
+# visible at each call site and no case can forget half of the comparison.
+#
+# The two zone cases disturb WAN, never LAN. LAN stays a valid, writable target
+# that the role is given a differing policy for, so a role that wrote the
+# entries it could before meeting the refusal would change the file and fail the
+# comparison. Disturbing LAN instead would hide that: the first zone the role
+# resolves would be the broken one, and the ordering would never be tested.
 
 - name: Refuse a configuration where two zones share one name
   block:
-    - name: Start from an empty refusal
-      ansible.builtin.set_fact:
-        lab_duplicate_refusal: ''
-
     # `add` with no name creates an anonymous section and returns the name it
     # gave it on disk, which is a real identifier, not a rendering of one.
     - name: Add a zone that claims a name the fixture already uses
@@ -160,12 +164,12 @@
         type: zone
       register: lab_duplicate_section
 
-    - name: Name it lan and give it the policies of a managed zone
+    - name: Name it wan and give it the policies of a managed zone
       community.openwrt.uci:
         config: firewall
         section: "{{ lab_duplicate_section.result }}"
         value:
-          name: lan
+          name: wan
           input: DROP
           output: DROP
           forward: DROP
@@ -175,65 +179,21 @@
         config: firewall
         command: commit
 
-    # Snapshot only once the disturbance is committed, so the comparison below
-    # measures the refused run and nothing else.
-    - name: Read the firewall configuration before the role runs
-      community.openwrt.slurp:
-        src: "{{ lab_firewall_config }}"
-      register: lab_duplicate_before
-      changed_when: false
-
-    - name: Converge the role and keep its refusal
-      block:
-        - name: Run the role against the disturbed fixture
-          ansible.builtin.include_role:
-            name: openwrt_firewall
-      rescue:
-        # The role refuses from a looped assert, so the message lives in the
-        # per-item results, not in the loop wrapper's own message.
-        - name: Keep the refusal message
-          ansible.builtin.set_fact:
-            lab_duplicate_refusal: >-
-              {{ ansible_failed_result.results | default([ansible_failed_result])
-              | map(attribute='msg') | join(' ') }}
-
-    - name: Check the refusal is the ambiguous-name one
-      ansible.builtin.assert:
-        that:
-          - "'2 firewall zones are named' in lab_duplicate_refusal"
-          - "'lan' in lab_duplicate_refusal"
-        fail_msg: "The role refused with: {{ lab_duplicate_refusal }}"
-        quiet: true
-
-    - name: Read the firewall configuration after the role ran
-      community.openwrt.slurp:
-        src: "{{ lab_firewall_config }}"
-      register: lab_duplicate_after
-      changed_when: false
-
-    - name: Check the refused run mutated nothing
-      ansible.builtin.assert:
-        that:
-          - lab_duplicate_after.content == lab_duplicate_before.content
-        fail_msg: "The refused run changed {{ lab_firewall_config }}."
-        quiet: true
-  always:
-    - name: Restore the fixture
-      community.openwrt.copy:
-        src: "{{ lab_firewall_fixture }}"
-        dest: "{{ lab_firewall_config }}"
-        mode: '0644'
+    - name: Check the refusal for the ambiguous zone
+      ansible.builtin.include_tasks: tasks/firewall_refusal.yml
+      vars:
+        lab_case_what: the ambiguous-zone case
+        lab_case_refusals:
+          - 2 firewall zones are named
+          - wan
+        lab_case_vars: "{{ lab_firewall_refusal_vars }}"
 
 - name: Refuse a configuration where the managed zone is missing
   block:
-    - name: Start from an empty refusal
-      ansible.builtin.set_fact:
-        lab_missing_refusal: ''
-
-    - name: Delete the zone the role manages
+    - name: Delete the WAN zone the role manages
       community.openwrt.uci:
         config: firewall
-        section: "{{ lab_zone_lan }}"
+        section: "{{ lab_zone_wan }}"
         command: delete
 
     - name: Commit the disturbed fixture
@@ -241,50 +201,34 @@
         config: firewall
         command: commit
 
-    - name: Read the firewall configuration before the role runs
-      community.openwrt.slurp:
-        src: "{{ lab_firewall_config }}"
-      register: lab_missing_before
-      changed_when: false
+    - name: Check the refusal for the missing zone
+      ansible.builtin.include_tasks: tasks/firewall_refusal.yml
+      vars:
+        lab_case_what: the missing-zone case
+        lab_case_refusals:
+          - No firewall zone is named
+          - wan
+        lab_case_vars: "{{ lab_firewall_refusal_vars }}"
 
-    - name: Converge the role and keep its refusal
-      block:
-        - name: Run the role against the disturbed fixture
-          ansible.builtin.include_role:
-            name: openwrt_firewall
-      rescue:
-        - name: Keep the refusal message
-          ansible.builtin.set_fact:
-            lab_missing_refusal: >-
-              {{ ansible_failed_result.results | default([ansible_failed_result])
-              | map(attribute='msg') | join(' ') }}
-
-    - name: Check the refusal is the missing-zone one
-      ansible.builtin.assert:
-        that:
-          - "'No firewall zone is named' in lab_missing_refusal"
-          - "'lan' in lab_missing_refusal"
-        fail_msg: "The role refused with: {{ lab_missing_refusal }}"
-        quiet: true
-
-    - name: Read the firewall configuration after the role ran
-      community.openwrt.slurp:
-        src: "{{ lab_firewall_config }}"
-      register: lab_missing_after
-      changed_when: false
-
-    - name: Check the refused run mutated nothing
-      ansible.builtin.assert:
-        that:
-          - lab_missing_after.content == lab_missing_before.content
-        fail_msg: "The refused run changed {{ lab_firewall_config }}."
-        quiet: true
-  always:
-    - name: Restore the fixture
-      community.openwrt.copy:
-        src: "{{ lab_firewall_fixture }}"
-        dest: "{{ lab_firewall_config }}"
-        mode: '0644'
+# An explicit `set` with nothing to write deletes the option, so a policy that
+# arrived empty would remove a policy instead of failing. The bad value is the
+# last of the six, and the five before it are valid and differ from the
+# fixture, so a role that validated per write would have changed the file
+# before reaching it.
+- name: Refuse a policy value the role cannot write
+  ansible.builtin.include_tasks: tasks/firewall_refusal.yml
+  loop: "{{ lab_firewall_invalid_policies }}"
+  loop_control:
+    loop_var: lab_invalid
+    label: "{{ lab_invalid.shape }}"
+  vars:
+    lab_case_what: the invalid-policy case
+    lab_case_refusals:
+      - wan.forward
+      - must be one of ACCEPT, REJECT or DROP
+    lab_case_vars: >-
+      {{ lab_firewall_refusal_vars
+      | combine({'openwrt_firewall_wan_forward': lab_invalid.value}) }}
 
 - name: Check every restore put the fixture back
   community.openwrt.uci:

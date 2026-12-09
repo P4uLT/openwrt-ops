@@ -1,0 +1,138 @@
+---
+# Runs after the reboot proof. Each refusal case runs the role against the
+# network package, so a role bug must not disturb the guest before the reboot
+# evidence is banked; verify.yml includes this file last.
+
+# The lifeline is the family's first proof: converge ran the role over the
+# package SSH depends on, and the bootstrap values tasks/bootstrap.yml
+# committed must be exactly what the guest still holds. lab_network_desired
+# carries them verbatim, so a divergent read means the role moved the lifeline.
+
+- name: Read the LAN options the lifeline rests on
+  community.openwrt.uci:
+    config: network
+    command: get
+    section: lan
+    option: "{{ item.option }}"
+  loop:
+    - { option: ipaddr, key: lan_ip }
+    - { option: netmask, key: lan_netmask }
+    - { option: proto, key: lan_protocol }
+  register: lab_lifeline_reads
+  changed_when: false
+
+- name: Check the LAN lifeline stayed at its bootstrap values
+  ansible.builtin.assert:
+    that:
+      - lab_lifeline_read.result == lab_network_desired[lab_lifeline_read.item.key]
+    fail_msg: >-
+      network.lan.{{ lab_lifeline_read.item.option }} is
+      '{{ lab_lifeline_read.result }}', expected
+      '{{ lab_network_desired[lab_lifeline_read.item.key] }}'. The role was
+      handed the bootstrap values verbatim, so any divergence means it moved
+      the SSH lifeline.
+    quiet: true
+  loop: "{{ lab_lifeline_reads.results }}"
+  loop_control:
+    loop_var: lab_lifeline_read
+    label: "network.lan.{{ lab_lifeline_read.item.option }}"
+
+# The delta lives on the seeded wan section and the globals ULA prefix. The
+# image carries no wan6 section, so the empty wan6 input must have skipped the
+# write entirely: the family asserts the skip, not a wan6 delta.
+
+- name: Read the wan protocol the seeded section carries
+  community.openwrt.uci:
+    config: network
+    command: get
+    section: wan
+    option: proto
+  register: lab_wan_proto
+  changed_when: false
+
+- name: Check the converge delta landed on the seeded wan section
+  ansible.builtin.assert:
+    that:
+      - lab_wan_proto.result == lab_network_desired.wan_protocol
+    fail_msg: >-
+      network.wan.proto is '{{ lab_wan_proto.result }}', expected
+      '{{ lab_network_desired.wan_protocol }}'.
+    quiet: true
+
+- name: Read the globals ULA prefix
+  community.openwrt.uci:
+    config: network
+    command: get
+    section: globals
+    option: ula_prefix
+  register: lab_ula_prefix
+  changed_when: false
+
+- name: Check the converge delta landed on the globals ULA prefix
+  ansible.builtin.assert:
+    that:
+      - lab_ula_prefix.result == lab_network_desired.ula_prefix
+    fail_msg: >-
+      network.globals.ula_prefix is '{{ lab_ula_prefix.result }}', expected
+      '{{ lab_network_desired.ula_prefix }}'.
+    quiet: true
+
+# The same read the role makes to refuse a missing section: UCI answers a
+# section it cannot read with an empty result.
+- name: Read the wan6 section the empty input was meant to skip
+  community.openwrt.uci:
+    config: network
+    command: get
+    section: wan6
+  register: lab_wan6_read
+  failed_when: false
+  changed_when: false
+
+- name: Check the empty wan6 input skipped the write
+  ansible.builtin.assert:
+    that:
+      - lab_wan6_read.result | default('') | length == 0
+    fail_msg: >-
+      The empty wan6 input should have skipped the write, but the guest holds
+      a wan6 section reading '{{ lab_wan6_read.result }}'. The image carries
+      no wan6 section and the role refuses missing sections instead of
+      creating them, so converge must have skipped it entirely.
+    quiet: true
+
+# The converge handler committed the delta. A leftover pending change would
+# mean the family or the role leaked a write.
+- name: Read what is pending on the network package
+  community.openwrt.uci:
+    config: network
+    command: changes
+  register: lab_network_pending
+  changed_when: false
+
+- name: Check the converge left nothing pending
+  ansible.builtin.assert:
+    that:
+      - lab_network_pending.result | trim | length == 0
+    fail_msg: >-
+      The guest holds '{{ lab_network_pending.result | trim }}' pending
+      network changes after converge; the handler's commit should have left
+      none.
+    quiet: true
+
+# Both cases hand the role a value it must refuse rather than pass to UCI,
+# where an empty value asks to delete the option and a null is not a value at
+# all. A correct role writes nothing, so the shared half requires the
+# committed file and the pending delta to be exactly what they were before
+# each run. The cases loop over that shared half for the same reason the
+# firewall family loops its own: ansible-core does not allow a loop on a
+# block.
+
+- name: Refuse a network value the role cannot write
+  ansible.builtin.include_tasks: tasks/verify/network_refusal.yml
+  loop: "{{ lab_network_refusal_cases }}"
+  loop_control:
+    loop_var: lab_case
+    label: "{{ lab_case.what }}"
+  vars:
+    lab_case_what: "{{ lab_case.what }}"
+    lab_case_vars: "{{ lab_network_refusal_base | combine(lab_case.override) }}"
+    lab_case_refusals: "{{ lab_case.fragments }}"

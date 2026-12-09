@@ -282,3 +282,51 @@ lab_wireless_country_removed_section: radio0
 # Content UCI cannot parse. A file that will not load is the one failure the
 # role must report rather than read as "the guest carries none of these".
 lab_wireless_broken_config: "this is not a uci configuration\n"
+
+# The pinned image ships no wan interface (measured 2026-12-09: loopback,
+# globals, the br-lan device and lan only), and the network role refuses a
+# managed section the configuration does not carry. The lab seeds the one
+# section the image lacks, through tasks/seed_roles.yml. The marker is the
+# device value: the role writes wan.proto only, so finding the marker means
+# this guest already carries the seed.
+lab_network_wan_marker: lab_wan_device
+# What the seed holds. The role manages the protocol only, so the seed's
+# protocol is the value the converge delta replaces.
+lab_network_wan_seed_proto: static
+# What the role is given at converge. LAN carries the bootstrap lifeline
+# values verbatim — the same values tasks/bootstrap.yml commits at create —
+# so the role writes nothing there and the SSH lifeline cannot drop. The
+# delta lives on the wan protocol and the globals ULA prefix. wan6 is absent
+# on the image, so the empty value takes the role's documented skip path.
+lab_network_desired:
+  lan_ip: '10.0.2.15'
+  lan_netmask: 255.255.255.0
+  lan_protocol: static
+  wan_protocol: dhcp
+  wan6_protocol: ''
+  ula_prefix: fda0:c0de::/48
+# The valid converge input the refusal cases start from. Each case breaks one
+# field of it; an empty value asks UCI to delete the option and a null is not
+# a value at all, so the role must refuse both before the first write.
+lab_network_refusal_base:
+  openwrt_network_lan_ip: "{{ lab_network_desired.lan_ip }}"
+  openwrt_network_lan_netmask: "{{ lab_network_desired.lan_netmask }}"
+  openwrt_network_lan_protocol: "{{ lab_network_desired.lan_protocol }}"
+  openwrt_network_wan_protocol: "{{ lab_network_desired.wan_protocol }}"
+  openwrt_network_wan6_protocol: "{{ lab_network_desired.wan6_protocol }}"
+  openwrt_network_globals_ula_prefix: "{{ lab_network_desired.ula_prefix }}"
+lab_network_refusal_cases:
+  - what: the empty-address case
+    override:
+      openwrt_network_lan_ip: ''
+    fragments:
+      - openwrt_network_lan_ip
+      - non-empty string
+  - what: the null-netmask case
+    override:
+      openwrt_network_lan_netmask: null
+    fragments:
+      - openwrt_network_lan_netmask
+      - NoneType
+# The file the family fingerprints around each refused run.
+lab_network_config: /etc/config/network

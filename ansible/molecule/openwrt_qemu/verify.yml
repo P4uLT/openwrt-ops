@@ -22,10 +22,15 @@
     - name: Check the static DHCP reservations
       ansible.builtin.include_tasks: tasks/verify/dhcp.yml
 
-    # Last two: they leave pending UCI changes or a disturbed fixture, so they
-    # run after the reboot proof.
+    # Last three: they leave pending UCI changes or a disturbed fixture, so
+    # they run after the reboot proof.
     - name: Check what the firewall role wrote
       ansible.builtin.include_tasks: tasks/verify/firewall.yml
 
     - name: Check what the wireless role wrote
-      ansible.builtin.include_tasks: tasks/verify/wireless.yml
+      ansible.builtin.include_tasks: tasks/verify/wireless/wireless.yml
+
+    # Runs the role against the network package; a refusal case can
+    # disturb it, so it follows the reboot proof like every mutator.
+    - name: Check what the network role wrote
+      ansible.builtin.include_tasks: tasks/verify/network.yml

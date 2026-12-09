@@ -4,10 +4,10 @@
 # and the pending delta separately.
 
 - name: Put the fixture back before the list-link run measures anything
-  ansible.builtin.include_tasks: tasks/verify/wireless_restore.yml
+  ansible.builtin.include_tasks: tasks/verify/wireless/wireless_restore.yml
 
 - name: Check nothing is pending before the list-link run disturbs the fixture
-  ansible.builtin.include_tasks: tasks/verify/wireless_pending.yml
+  ansible.builtin.include_tasks: tasks/verify/wireless/wireless_pending.yml
   vars:
     lab_delta_guard_what: the list-link run disturbs the fixture
 
@@ -47,7 +47,7 @@
         command: commit
 
     - name: Fingerprint the committed configuration before the list-link run
-      ansible.builtin.include_tasks: tasks/verify/wireless_file_snapshot.yml
+      ansible.builtin.include_tasks: tasks/verify/wireless/wireless_file_snapshot.yml
       vars:
         lab_snapshot_slot: before
 
@@ -65,7 +65,7 @@
             mode: ap
 
     - name: Fingerprint the committed configuration after the list-link run
-      ansible.builtin.include_tasks: tasks/verify/wireless_file_snapshot.yml
+      ansible.builtin.include_tasks: tasks/verify/wireless/wireless_file_snapshot.yml
       vars:
         lab_snapshot_slot: after
 
@@ -81,7 +81,7 @@
     # The file check misses pending rewrites. Require exactly these changes:
     # mode is already ap, and the role must not write device.
     - name: Prove exactly what the list-link run changed
-      ansible.builtin.include_tasks: tasks/verify/wireless_delta.yml
+      ansible.builtin.include_tasks: tasks/verify/wireless/wireless_delta.yml
       vars:
         lab_delta_what: the list-link run
         lab_delta_expected:
@@ -113,4 +113,4 @@
   # Both halves live in one file so a block cannot remember half of it.
   always:
     - name: Restore the fixture and drop what it left pending
-      ansible.builtin.include_tasks: tasks/verify/wireless_restore.yml
+      ansible.builtin.include_tasks: tasks/verify/wireless/wireless_restore.yml

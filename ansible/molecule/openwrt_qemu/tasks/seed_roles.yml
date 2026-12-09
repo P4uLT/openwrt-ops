@@ -37,3 +37,36 @@
     dest: "{{ lab_wireless_config }}"
     mode: '0644'
   when: not lab_wireless_staged.result_list
+
+# The same guard, for the one section the image lacks. The pinned image
+# ships no wan interface (measured 2026-12-09), and the network role refuses
+# a managed section the configuration does not carry instead of creating one.
+# The lab seeds the section itself; the marker is the device value, which the
+# role never writes.
+- name: Check whether this guest already carries the synthetic wan section
+  community.openwrt.uci:
+    config: network
+    command: find_all
+    type: interface
+    find:
+      device: "{{ lab_network_wan_marker }}"
+  register: lab_network_wan_staged
+  changed_when: false
+
+- name: Add the synthetic wan section
+  community.openwrt.uci:
+    config: network
+    command: add
+    type: interface
+    name: wan
+  when: not lab_network_wan_staged.result_list
+
+- name: Seed the synthetic wan section
+  community.openwrt.uci:
+    config: network
+    section: wan
+    value:
+      device: "{{ lab_network_wan_marker }}"
+      proto: "{{ lab_network_wan_seed_proto }}"
+    autocommit: true
+  when: not lab_network_wan_staged.result_list

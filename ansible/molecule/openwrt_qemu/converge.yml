@@ -20,6 +20,7 @@
     - openwrt_system
     - openwrt_firewall
     - openwrt_wireless
+    - openwrt_network
   vars:
     openwrt_system_hostname: "{{ lab_desired.hostname }}"
     openwrt_system_timezone_name: "{{ lab_desired.zonename }}"
@@ -40,3 +41,13 @@
     # the supported mode here; see the role's own README.
     openwrt_wireless_apply: false
     openwrt_wireless_radios: "{{ lab_wireless_desired }}"
+    # LAN stays at the bootstrap lifeline values verbatim, so the role writes
+    # nothing there and the SSH lifeline cannot drop at converge. The delta
+    # lives on the seeded wan section and the globals ULA prefix; wan6 is
+    # absent on the image, so the empty value takes the skip path.
+    openwrt_network_lan_ip: "{{ lab_network_desired.lan_ip }}"
+    openwrt_network_lan_netmask: "{{ lab_network_desired.lan_netmask }}"
+    openwrt_network_lan_protocol: "{{ lab_network_desired.lan_protocol }}"
+    openwrt_network_wan_protocol: "{{ lab_network_desired.wan_protocol }}"
+    openwrt_network_wan6_protocol: "{{ lab_network_desired.wan6_protocol }}"
+    openwrt_network_globals_ula_prefix: "{{ lab_network_desired.ula_prefix }}"

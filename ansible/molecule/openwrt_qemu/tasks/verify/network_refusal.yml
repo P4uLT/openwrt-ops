@@ -1,0 +1,113 @@
+---
+# Check a refused network run, then compare the file and the pending delta.
+# The caller sets lab_case_what (label), lab_case_vars (role inputs), and
+# lab_case_refusals (expected message fragments) before including this file.
+#
+# Compare both the file and the pending UCI delta. A write followed by a
+# commit can change the file without leaving a delta.
+#
+# There is no fixture to restore: a correct role writes nothing at all, and a
+# role that failed to refuse fails the run here. The family runs last, after
+# the reboot evidence is banked, so a bug drops nothing already proven.
+
+- name: Read the network configuration before {{ lab_case_what }}
+  community.openwrt.slurp:
+    src: "{{ lab_network_config }}"
+  register: lab_case_file_before
+  changed_when: false
+
+# A pending change is merged over the file by every later read, so a case
+# that left one behind would not be measuring the refused run alone.
+- name: Read what is pending before {{ lab_case_what }}
+  community.openwrt.uci:
+    config: network
+    command: changes
+  register: lab_case_delta_before
+  changed_when: false
+
+- name: Check the guest holds no pending network change
+  ansible.builtin.assert:
+    that:
+      - lab_case_delta_before.result | trim | length == 0
+    fail_msg: >-
+      The guest holds
+      {{ lab_case_delta_before.result | regex_findall('(?m)^.+$') | length }}
+      pending network changes before {{ lab_case_what }}, so the comparison
+      below would not measure the refused run alone.
+    quiet: true
+
+# Only the role call is rescued. A setup fault in the caller would
+# otherwise pass as evidence that the role refused.
+- name: Run the role and keep whatever it reported
+  block:
+    # Spelled out per key rather than passed as one templated dictionary:
+    # `vars` takes a mapping, and the caller stays free to hand the role a
+    # different value for any one of the six.
+    - name: Converge the network role for {{ lab_case_what }}
+      ansible.builtin.include_role:
+        name: openwrt_network
+      vars:
+        openwrt_network_lan_ip: "{{ lab_case_vars.openwrt_network_lan_ip }}"
+        openwrt_network_lan_netmask: "{{ lab_case_vars.openwrt_network_lan_netmask }}"
+        openwrt_network_lan_protocol: "{{ lab_case_vars.openwrt_network_lan_protocol }}"
+        openwrt_network_wan_protocol: "{{ lab_case_vars.openwrt_network_wan_protocol }}"
+        openwrt_network_wan6_protocol: "{{ lab_case_vars.openwrt_network_wan6_protocol }}"
+        openwrt_network_globals_ula_prefix: "{{ lab_case_vars.openwrt_network_globals_ula_prefix }}"
+
+    - name: Record that the role applied instead of refusing
+      ansible.builtin.set_fact:
+        lab_case_refusal: ''
+
+  rescue:
+    # The role refuses from a looped assert, so the message lives in the
+    # per-item results, not in the loop wrapper's own message.
+    - name: Keep the refusal the role raised
+      ansible.builtin.set_fact:
+        lab_case_refusal: >-
+          {{ ((ansible_failed_result.results
+          | default([ansible_failed_result]))
+          | map(attribute='msg') | select('string') | list) | join(' ~ ') }}
+      changed_when: false
+
+# Each fragment is matched on its own, so one case cannot pass on a message
+# that happened to contain part of another case's sentence.
+- name: Check the refusal matches what the case expects
+  ansible.builtin.assert:
+    that:
+      - fragment in lab_case_refusal
+    fail_msg: >-
+      The role refused {{ lab_case_what }} with '{{ lab_case_refusal }}',
+      which does not say '{{ fragment }}'.
+    quiet: true
+  loop: "{{ lab_case_refusals }}"
+  loop_control:
+    loop_var: fragment
+
+- name: Read the network configuration after the role ran
+  community.openwrt.slurp:
+    src: "{{ lab_network_config }}"
+  register: lab_case_file_after
+  changed_when: false
+
+- name: Read what is pending after the role ran
+  community.openwrt.uci:
+    config: network
+    command: changes
+  register: lab_case_delta_after
+  changed_when: false
+
+# A committed write can leave the delta empty. A pending write can leave
+# the file intact. Require both checks to pass.
+- name: Check the refused run changed nothing and staged none
+  ansible.builtin.assert:
+    that:
+      - lab_case_file_after.content == lab_case_file_before.content
+      - lab_case_delta_after.result | trim | length == 0
+    fail_msg: >-
+      The refused {{ lab_case_what }} left
+      {{ lab_case_delta_after.result | regex_findall('(?m)^.+$') | length }}
+      pending network changes, and
+      {{ 'changed ' + lab_network_config + ' too'
+      if lab_case_file_after.content != lab_case_file_before.content
+      else 'did not change ' + lab_network_config }}.
+    quiet: true

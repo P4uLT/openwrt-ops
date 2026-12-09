@@ -43,6 +43,15 @@ openwrt_dhcp_static_hosts:
 ## Notes
 
 - `start` and `limit` are offsets inside the LAN subnet, not absolute addresses
-- Each static host becomes one `config host` section, matched by its name
-- Static hosts require the device's MAC address in `AA:BB:CC:DD:EE:FF` format
+- The role matches existing `config host` sections by `option name`, including
+  anonymous sections. For a unique match with the same single MAC, it updates
+  only the IP. It does not rename the section or change other options.
+- If no reservation matches, the role uses the desired name as the UCI section
+  identifier. Use letters, digits, or underscores in reservation names.
+- MAC addresses use colon-separated hex pairs. Case does not matter when
+  matching an existing reservation. The role refuses ambiguous names and
+  existing matches with a different or multiple MAC addresses.
+- Use the existing reservation name when importing. This role does not
+  reconcile reservations with different names for the same MAC. Do not edit
+  or reorder DHCP sections while the role runs.
 - Changes are committed and dnsmasq is restarted only when settings change

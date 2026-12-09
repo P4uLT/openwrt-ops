@@ -66,6 +66,7 @@
 - name: Check the updated IP and preserved options
   ansible.builtin.assert:
     that: item.result == item.item.value
+    fail_msg: "{{ item.item.option }} is '{{ item.result }}', expected '{{ item.item.value }}'."
     quiet: true
   loop: "{{ lab_dhcp_original.results }}"
   loop_control:
@@ -83,6 +84,7 @@
 - name: Check the new reservation was created
   ansible.builtin.assert:
     that: lab_dhcp_created.result == '192.0.2.42'
+    fail_msg: "The new lab_camera reservation is '{{ lab_dhcp_created.result }}', expected '192.0.2.42'."
     quiet: true
 
 - name: Commit first-pass DHCP changes
@@ -105,6 +107,9 @@
 - name: Require the second run to leave no pending changes
   ansible.builtin.assert:
     that: lab_dhcp_pending.result | trim | length == 0
+    fail_msg: >-
+      The second run left '{{ lab_dhcp_pending.result | trim }}' pending,
+      expected no pending DHCP changes.
     quiet: true
 
 - name: Add a second section with the camera reservation name

@@ -46,4 +46,11 @@
       - lab_dhcp_conflict.message in lab_dhcp_refusal
       - lab_dhcp_after.content == lab_dhcp_before.content
       - lab_dhcp_refused_delta.result | trim | length == 0
+    fail_msg: >-
+      The refusal of
+      {{ lab_dhcp_conflict.name | default('unnamed', true) }} failed: the
+      role reported '{{ lab_dhcp_refusal }}', expected it to contain
+      '{{ lab_dhcp_conflict.message }}'; the file matches before the refusal
+      ({{ lab_dhcp_after.content == lab_dhcp_before.content }}) and
+      '{{ lab_dhcp_refused_delta.result | trim }}' changes are pending.
     quiet: true

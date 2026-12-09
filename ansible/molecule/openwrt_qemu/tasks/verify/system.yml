@@ -35,14 +35,22 @@
       - lab_hostname_uci.stdout | trim == lab_desired.hostname
       - lab_zonename_uci.stdout | trim == lab_desired.zonename
       - lab_timezone_uci.stdout | trim == lab_desired.timezone
+    fail_msg: >-
+      The guest holds hostname '{{ lab_hostname_uci.stdout | trim }}', zone
+      name '{{ lab_zonename_uci.stdout | trim }}' and timezone rule
+      '{{ lab_timezone_uci.stdout | trim }}'; expected
+      '{{ lab_desired.hostname }}', '{{ lab_desired.zonename }}' and
+      '{{ lab_desired.timezone }}'.
     quiet: true
 
 - name: Check live hostname matches desired
   ansible.builtin.assert:
     that: lab_hostname_runtime.stdout | trim == lab_desired.hostname
+    fail_msg: "The live hostname is '{{ lab_hostname_runtime.stdout | trim }}', expected '{{ lab_desired.hostname }}'."
     quiet: true
 
 - name: Check live UTC offset matches expected
   ansible.builtin.assert:
     that: lab_utc_offset.stdout | trim == '+0300'
+    fail_msg: "The live UTC offset is '{{ lab_utc_offset.stdout | trim }}', expected '+0300'."
     quiet: true

@@ -1,50 +1,114 @@
 ---
-# openwrt_firewall - Configure firewall zones and forwarding
+# Stock firewall4 zones are anonymous. Resolve each zone by its option name
+# rather than assuming a UCI section named lan or wan.
 
-- name: Set LAN input policy
+- name: Describe the managed zones and the policy each one owns
+  ansible.builtin.set_fact:
+    openwrt_firewall_targets:
+      - zone: lan
+        option: input
+        value: "{{ openwrt_firewall_lan_input }}"
+      - zone: lan
+        option: output
+        value: "{{ openwrt_firewall_lan_output }}"
+      - zone: lan
+        option: forward
+        value: "{{ openwrt_firewall_lan_forward }}"
+      - zone: wan
+        option: input
+        value: "{{ openwrt_firewall_wan_input }}"
+      - zone: wan
+        option: output
+        value: "{{ openwrt_firewall_wan_output }}"
+      - zone: wan
+        option: forward
+        value: "{{ openwrt_firewall_wan_forward }}"
+
+# UCI SET treats null, an empty string, or an empty list as deletion.
+# Validate all policies before writing. Report the field and type, not the value.
+- name: Refuse a policy this role cannot write
+  ansible.builtin.assert:
+    that:
+      - target.value is string
+      - target.value in ['ACCEPT', 'REJECT', 'DROP']
+    fail_msg: >-
+      {{ target.zone }}.{{ target.option }} must be one of ACCEPT, REJECT or
+      DROP. It arrived as {{ target.value | type_debug }}, so the role writes
+      nothing at all: an explicit set with an empty value deletes the option
+      rather than setting it.
+    quiet: true
+  loop: "{{ openwrt_firewall_targets }}"
+  loop_control:
+    loop_var: target
+    label: "{{ target.zone }}.{{ target.option }}"
+
+# Every zone is resolved before anything is written, so a refusal on the
+# second zone cannot leave the first one half written.
+- name: Resolve each managed zone by the name its section carries
   community.openwrt.uci:
     config: firewall
-    section: lan
-    option: input
-    value: "{{ openwrt_firewall_lan_input }}"
-  notify: Commit and reload firewall
+    command: find_all
+    type: zone
+    find:
+      name: "{{ item }}"
+  register: openwrt_firewall_zone_matches
+  loop: "{{ openwrt_firewall_targets | map(attribute='zone') | unique | list }}"
+  loop_control:
+    label: "{{ item }}"
+  changed_when: false
 
-- name: Set LAN output policy
+# Two separate checks, so a zone that is missing and a zone that is ambiguous
+# never share one message. Both run before any write.
+- name: Refuse a managed zone that no section carries
+  ansible.builtin.assert:
+    that:
+      - zone_match.result_list | length > 0
+    fail_msg: >-
+      No firewall zone is named '{{ zone_match.item }}'.
+      The role addresses zones by their 'option name' and never creates one.
+    quiet: true
+  loop: "{{ openwrt_firewall_zone_matches.results }}"
+  loop_control:
+    loop_var: zone_match
+    label: "{{ zone_match.item }}"
+
+- name: Refuse a managed zone that more than one section carries
+  ansible.builtin.assert:
+    that:
+      - zone_match.result_list | length == 1
+    fail_msg: >-
+      {{ zone_match.result_list | length }} firewall zones are named
+      '{{ zone_match.item }}' ({{ zone_match.result_list | join(', ') }}).
+      The role manages one zone per name.
+    quiet: true
+  loop: "{{ openwrt_firewall_zone_matches.results }}"
+  loop_control:
+    loop_var: zone_match
+    label: "{{ zone_match.item }}"
+
+- name: Remember the section each managed zone resolved to
+  ansible.builtin.set_fact:
+    openwrt_firewall_sections: >-
+      {{ openwrt_firewall_sections | default({})
+      | combine({zone_match.item: zone_match.result_list | first}) }}
+  loop: "{{ openwrt_firewall_zone_matches.results }}"
+  loop_control:
+    loop_var: zone_match
+    label: "{{ zone_match.item }}"
+
+# The resolved selector is a position, not an identity, so nothing may edit
+# /etc/config/firewall between the resolve and the write.
+- name: Write each policy to the section its zone resolved to
   community.openwrt.uci:
     config: firewall
-    section: lan
-    option: output
-    value: "{{ openwrt_firewall_lan_output }}"
-  notify: Commit and reload firewall
-
-- name: Set LAN forward policy
-  community.openwrt.uci:
-    config: firewall
-    section: lan
-    option: forward
-    value: "{{ openwrt_firewall_lan_forward }}"
-  notify: Commit and reload firewall
-
-- name: Set WAN input policy
-  community.openwrt.uci:
-    config: firewall
-    section: wan
-    option: input
-    value: "{{ openwrt_firewall_wan_input }}"
-  notify: Commit and reload firewall
-
-- name: Set WAN output policy
-  community.openwrt.uci:
-    config: firewall
-    section: wan
-    option: output
-    value: "{{ openwrt_firewall_wan_output }}"
-  notify: Commit and reload firewall
-
-- name: Set WAN forward policy
-  community.openwrt.uci:
-    config: firewall
-    section: wan
-    option: forward
-    value: "{{ openwrt_firewall_wan_forward }}"
+    section: "{{ openwrt_firewall_sections[target.zone] }}"
+    option: "{{ target.option }}"
+    # Spelled out instead of left to the module's default, which is `set`
+    # whenever a value is given.
+    command: set
+    value: "{{ target.value }}"
+  loop: "{{ openwrt_firewall_targets }}"
+  loop_control:
+    loop_var: target
+    label: "{{ target.zone }}.{{ target.option }}"
   notify: Commit and reload firewall

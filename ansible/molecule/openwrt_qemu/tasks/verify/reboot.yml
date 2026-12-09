@@ -1,0 +1,73 @@
+---
+# Reboot the disposable guest and prove the settings persisted across it.
+# verify.yml includes this file before every check that leaves pending UCI
+# changes or a disturbed fixture.
+
+- name: Save persisted values before reboot
+  ansible.builtin.set_fact:
+    lab_before_hostname: "{{ lab_hostname_uci.stdout | trim }}"
+    lab_before_zonename: "{{ lab_zonename_uci.stdout | trim }}"
+    lab_before_timezone: "{{ lab_timezone_uci.stdout | trim }}"
+
+- name: Read the current kernel boot ID
+  community.openwrt.command:
+    cmd: cat /proc/sys/kernel/random/boot_id
+  register: lab_original_boot
+  changed_when: false
+
+- name: Reboot only the disposable fixture
+  community.openwrt.nohup:
+    command: /sbin/reboot
+    delay: 1
+
+- name: Wait for the OpenWrt SSH session after reboot
+  community.openwrt.wait_for_connection:
+    delay: 5
+    timeout: 90
+
+- name: Read the new kernel boot ID
+  community.openwrt.command:
+    cmd: cat /proc/sys/kernel/random/boot_id
+  register: lab_rebooted
+  changed_when: false
+
+- name: Check that the kernel rebooted
+  ansible.builtin.assert:
+    that: lab_rebooted.stdout != lab_original_boot.stdout
+    fail_msg: >-
+      The boot ID is still '{{ lab_rebooted.stdout }}' after the reboot; the
+      kernel did not restart.
+    quiet: true
+
+- name: Read persisted hostname after reboot
+  community.openwrt.command:
+    cmd: uci get system.@system[0].hostname
+  register: lab_hostname_uci_after
+  changed_when: false
+
+- name: Read persisted timezone name after reboot
+  community.openwrt.command:
+    cmd: uci get system.@system[0].zonename
+  register: lab_zonename_uci_after
+  changed_when: false
+
+- name: Read persisted timezone rule after reboot
+  community.openwrt.command:
+    cmd: uci get system.@system[0].timezone
+  register: lab_timezone_uci_after
+  changed_when: false
+
+- name: Check persisted values survived reboot
+  ansible.builtin.assert:
+    that:
+      - lab_hostname_uci_after.stdout | trim == lab_before_hostname
+      - lab_zonename_uci_after.stdout | trim == lab_before_zonename
+      - lab_timezone_uci_after.stdout | trim == lab_before_timezone
+    fail_msg: >-
+      After reboot the guest holds hostname
+      '{{ lab_hostname_uci_after.stdout | trim }}', zone name
+      '{{ lab_zonename_uci_after.stdout | trim }}' and timezone rule
+      '{{ lab_timezone_uci_after.stdout | trim }}'; before reboot it held
+      '{{ lab_before_hostname }}', '{{ lab_before_zonename }}' and
+      '{{ lab_before_timezone }}'.
+    quiet: true

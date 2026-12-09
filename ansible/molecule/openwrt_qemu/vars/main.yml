@@ -24,11 +24,261 @@ lab_token_re: '^[a-f0-9]{16}$'
 # The raw disk is per-run and named with this run's token.
 lab_disk_bytes: 126353408
 lab_disk_raw_sha256: bfbf868460d2898fca7832aeccb3d723929c98f4610746baf5fd6829f4f562f0
-# Synthetic desired state for the system-basics contract (never real values).
+# Synthetic desired state for the system role (never real values).
 # Etc/GMT-3 with the fixed POSIX rule <+03>-3 was proven on this image base.
+# The NTP options come from the role defaults, not from this mapping.
 lab_desired:
   hostname: qemu-lab
   zonename: Etc/GMT-3
   timezone: <+03>-3
-  ntp:
-    policy: preserve
+
+# Synthetic fixture for the firewall role. The file holds three anonymous zone
+# sections in the order wan, lan, guests; see the file for why.
+lab_firewall_fixture: "{{ playbook_dir }}/files/seed_firewall.conf"
+lab_firewall_config: /etc/config/firewall
+# The zones the role manages, and the one it must leave alone. The unmanaged
+# zone doubles as the staged marker: the role never touches it, so finding it
+# means this guest already carries the fixture.
+lab_firewall_zones:
+  - lan
+  - wan
+lab_firewall_unmanaged: guests
+# What the unmanaged zone was seeded with. The role must not change any of it.
+lab_firewall_unmanaged_seed:
+  network: lab_guestnet
+  input: REJECT
+  output: DROP
+  forward: REJECT
+  masq: '1'
+# The values the role is given. Every one differs from the seeded value except
+# the LAN input, which stays ACCEPT so the guest stays reachable over SSH.
+lab_firewall_desired:
+  lan:
+    input: ACCEPT
+    output: ACCEPT
+    forward: DROP
+  wan:
+    input: DROP
+    output: ACCEPT
+    forward: DROP
+
+# Flat role inputs for refusals. Keep LAN input ACCEPT for lab SSH; the
+# other policies differ from the seed, which exposes premature writes.
+lab_firewall_refusal_vars:
+  openwrt_firewall_lan_input: ACCEPT
+  openwrt_firewall_lan_output: ACCEPT
+  openwrt_firewall_lan_forward: DROP
+  openwrt_firewall_wan_input: DROP
+  openwrt_firewall_wan_output: ACCEPT
+  openwrt_firewall_wan_forward: DROP
+
+# The two shapes of "nothing to write" the role has to refuse rather than
+# treat as a removal. Both are handed to the last of the six variables, so the
+# five valid policies before it would have been written by a role that
+# validated per write instead of up front.
+lab_firewall_invalid_policies:
+  - shape: an empty string
+    value: ''
+  - shape: a null
+    value: null
+
+# Synthetic fixture for the wireless role. The pinned image ships no
+# wifi-scripts, so /etc/config/wireless does not exist on the guest and the
+# fixture creates it. See the file for why the two radios are ordered and
+# valued the way they are.
+lab_wireless_fixture: "{{ playbook_dir }}/files/seed_wireless.conf"
+lab_wireless_config: /etc/config/wireless
+# The interfaces the role manages, and the one it must leave alone. The
+# unmanaged interface's network value is the staged marker: the role never
+# writes it, so finding it means this guest already carries the fixture.
+lab_wireless_ifaces:
+  - guestnet
+  - uplink_ap
+lab_wireless_unmanaged: lab_idle
+lab_wireless_unmanaged_network: lab_unmanaged
+# What each managed interface was seeded with. The role must not change any
+# of it: encryption and key are the security settings, device is the link the
+# role verifies instead of rewriting, and network is the attachment.
+lab_wireless_iface_seed:
+  guestnet:
+    device: radio0
+    network: lab_guestnet
+    mode: ap
+    ssid: lab-seeded-guestnet
+    encryption: saemix192
+  uplink_ap:
+    device: radio1
+    network: lab_uplink
+    mode: mesh
+    ssid: lab-seeded-uplink
+    encryption: sae
+# What each device was seeded with. The role must not change any of it.
+lab_wireless_device_seed:
+  radio0:
+    type: mac80211
+    path: lab-phantom-radio0
+    country: DE
+    channel: '1'
+    disabled: '1'
+  radio1:
+    type: mac80211
+    path: lab-phantom-radio1
+    country: DE
+    channel: '44'
+    disabled: '1'
+# What the unmanaged interface was seeded with.
+lab_wireless_unmanaged_seed:
+  device: radio0
+  network: lab_unmanaged
+  mode: monitor
+  disabled: '1'
+# The values the role is given. Every one differs from the seeded value, and
+# the two radios differ from each other, so a role that wrote one value to
+# both would fail rather than pass. radio1 carries no disabled key: the role
+# is never asked about it and must leave the seeded '1' alone.
+lab_wireless_desired:
+  - device: radio0
+    iface: guestnet
+    country: FR
+    channel: '6'
+    ssid: lab-desired-guestnet
+    mode: ap
+    disabled: false
+  - device: radio1
+    iface: uplink_ap
+    country: FR
+    channel: '48'
+    ssid: lab-desired-uplink
+    mode: ap
+# Give every skip case a distinct pair. These synthetic links point to the
+# wrong device, multiple devices, or no device.
+lab_wireless_skip_devices:
+  - radio9
+  - radio8
+  - radio7
+  - radio6
+  - radio5
+lab_wireless_skip_device_seed:
+  type: mac80211
+  channel: '99'
+  country: DE
+lab_wireless_skip_sections:
+  - lab_mislinked
+  - lab_mlo
+  - lab_nolink
+  - lab_orphan
+  - lab_wild
+# Skip inputs and expected reasons. lab_ghost and lab_absent are absent;
+# radio9 and guestnet exercise wrong section types.
+lab_wireless_skip_entries:
+  - device: radio9
+    iface: lab_ghost
+    country: FR
+    channel: '11'
+    ssid: lab-desired-ghost
+    mode: ap
+    reason: no unique wifi-iface section is named lab_ghost
+  - device: radio8
+    iface: radio9
+    country: FR
+    channel: '11'
+    ssid: lab-desired-wrongtype
+    mode: ap
+    reason: no unique wifi-iface section is named radio9
+  - device: radio7
+    iface: lab_mislinked
+    country: FR
+    channel: '11'
+    ssid: lab-desired-mislinked
+    mode: ap
+    reason: lab_mislinked does not link to radio7
+  - device: radio6
+    iface: lab_mlo
+    country: FR
+    channel: '11'
+    ssid: lab-desired-mlo
+    mode: ap
+    reason: lab_mlo does not link to radio6
+  - device: radio5
+    iface: lab_nolink
+    country: FR
+    channel: '11'
+    ssid: lab-desired-nolink
+    mode: ap
+    reason: lab_nolink carries no device link the role can verify
+  - device: lab_absent
+    iface: lab_orphan
+    country: FR
+    channel: '11'
+    ssid: lab-desired-nodevice
+    mode: ap
+    reason: no unique wifi-device section is named lab_absent
+  - device: guestnet
+    iface: lab_wild
+    country: FR
+    channel: '11'
+    ssid: lab-desired-wrongdevice
+    mode: ap
+    reason: no unique wifi-device section is named guestnet
+# The channel the valid pair is moved to during the skip run, so that a run
+# which skipped everything and converged nothing cannot pass by doing nothing.
+lab_wireless_skip_valid_channel: '11'
+# The plain fixture has the device but not the iface. The desired values
+# differ from the seed so an unintended write would leave a delta.
+lab_wireless_unresolvable_entry:
+  device: radio1
+  iface: lab_noiface
+  country: FR
+  channel: '11'
+  ssid: lab-desired-noiface
+  mode: ap
+  reason: no unique wifi-iface section is named lab_noiface
+# The keys the fixture seeds, per interface. Synthetic placeholders written to
+# look like the real thing so the preservation check is meaningful; the read
+# that compares them is suppressed so a real key never reaches a run log.
+lab_wireless_iface_key_seed:
+  guestnet: lab-synthetic-guestnet-key
+  uplink_ap: lab-synthetic-uplink-key
+# Each refusal changes one field of a valid entry. Require a diagnostic
+# before the entry reaches UCI, where null or empty can delete an option.
+lab_wireless_refusal_base:
+  device: radio0
+  iface: guestnet
+  country: FR
+  channel: '6'
+  ssid: lab-desired-guestnet
+  mode: ap
+lab_wireless_refusal_cases:
+  - broken:
+      country:
+    expect: country
+  - broken:
+      country: '   '
+    expect: country
+  - broken:
+      ssid: ''
+    expect: ssid
+  - broken:
+      mode: ''
+    expect: mode
+  - broken:
+      channel: true
+    expect: channel
+  - broken:
+      disabled: 'yes'
+    expect: disabled
+  - broken:
+      device:
+    expect: device
+  - broken:
+      iface:
+    expect: iface
+# The field a country removal is expressed with. An empty string means remove
+# the stored setting; absent means leave it alone. The role must not claim
+# that removing the stored setting resets the active regulatory domain, so
+# only the stored setting is checked here.
+lab_wireless_country_removed_section: radio0
+
+# Content UCI cannot parse. A file that will not load is the one failure the
+# role must report rather than read as "the guest carries none of these".
+lab_wireless_broken_config: "this is not a uci configuration\n"

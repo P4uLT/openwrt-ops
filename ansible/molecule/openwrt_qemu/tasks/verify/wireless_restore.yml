@@ -1,0 +1,14 @@
+---
+# Restore the fixture and revert pending changes together. Otherwise UCI
+# reads overlay /tmp/.uci/wireless on the restored file and a later commit
+# can write those changes back.
+- name: Restore the fixture
+  community.openwrt.copy:
+    src: "{{ lab_wireless_fixture }}"
+    dest: "{{ lab_wireless_config }}"
+    mode: '0644'
+
+- name: Discard the UCI changes the restore left pending
+  community.openwrt.uci:
+    config: wireless
+    command: revert

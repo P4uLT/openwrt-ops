@@ -1,0 +1,166 @@
+---
+# Start from the seeded state. Compare the exact delta so a write to either
+# section of a skipped pair fails the test.
+
+- name: Put the fixture back before the skip run measures anything
+  ansible.builtin.include_tasks: tasks/verify/wireless_restore.yml
+
+- name: Check nothing is pending before the skip run disturbs the fixture
+  ansible.builtin.include_tasks: tasks/verify/wireless_pending.yml
+  vars:
+    lab_delta_guard_what: the skip run disturbs the fixture
+
+- name: Skip a radio the role cannot verify without touching a valid one
+  block:
+    - name: Add the devices the skip cases name
+      community.openwrt.uci:
+        config: wireless
+        command: add
+        type: wifi-device
+        name: "{{ item }}"
+      loop: "{{ lab_wireless_skip_devices }}"
+      loop_control:
+        label: "{{ item }}"
+
+    - name: Seed the options those devices carry
+      community.openwrt.uci:
+        config: wireless
+        section: "{{ item }}"
+        value: "{{ lab_wireless_skip_device_seed }}"
+      loop: "{{ lab_wireless_skip_devices }}"
+      loop_control:
+        label: "{{ item }}"
+
+    - name: Add the interfaces the skip cases name
+      community.openwrt.uci:
+        config: wireless
+        command: add
+        type: wifi-iface
+        name: "{{ item }}"
+      loop: "{{ lab_wireless_skip_sections }}"
+      loop_control:
+        label: "{{ item }}"
+
+    # One shape per way the link can be wrong. lab_nolink, lab_orphan and
+    # lab_wild are given a network and no device at all, which is the
+    # missing-link case.
+    - name: Link lab_mislinked to a radio it was not declared against
+      community.openwrt.uci:
+        config: wireless
+        section: lab_mislinked
+        option: device
+        value: radio1
+
+    # Two devices on one interface is the MLO shape. The second write is
+    # add_list, so it extends the option instead of replacing the first value.
+    - name: Link lab_mlo to a first device
+      community.openwrt.uci:
+        config: wireless
+        section: lab_mlo
+        option: device
+        value: radio6
+
+    - name: Link lab_mlo to a second device
+      community.openwrt.uci:
+        config: wireless
+        section: lab_mlo
+        command: add_list
+        option: device
+        value: radio1
+
+    - name: Give the unlinked interfaces a network and no device
+      community.openwrt.uci:
+        config: wireless
+        section: "{{ item.section }}"
+        option: network
+        value: "{{ item.network }}"
+      loop:
+        - { section: lab_nolink, network: lab_nolink }
+        - { section: lab_orphan, network: lab_orphan }
+        - { section: lab_wild, network: lab_wild }
+      loop_control:
+        label: "{{ item.section }}"
+
+    - name: Commit the disturbed fixture
+      community.openwrt.uci:
+        config: wireless
+        command: commit
+
+    # The valid pair moves to a new channel, so a run that skipped everything
+    # and converged nothing cannot pass by doing nothing. Each operand is
+    # forced to a list: a play variable concatenates as a lazy template and
+    # two of those cannot be added.
+    - name: Describe the entries the skipping run is given
+      ansible.builtin.set_fact:
+        lab_wireless_skip_radios: >-
+          {{ [lab_wireless_desired[0]
+              | combine({'channel': lab_wireless_skip_valid_channel})]
+          + (lab_wireless_desired[1:] | list) + (lab_wireless_skip_entries | list) }}
+
+    - name: Converge the role against the disturbed fixture
+      ansible.builtin.include_role:
+        name: openwrt_wireless
+      vars:
+        openwrt_wireless_apply: false
+        openwrt_wireless_radios: "{{ lab_wireless_skip_radios }}"
+
+    - name: Check the role reported every skip with its reason
+      ansible.builtin.assert:
+        that:
+          - >-
+            (openwrt_wireless_skipped
+             | selectattr('device', 'equalto', entry.device)
+             | selectattr('iface', 'equalto', entry.iface)
+             | list | first | default({'reason': ''})).reason == entry.reason
+        fail_msg: >-
+          The role did not report skipping {{ entry.device }} /
+          {{ entry.iface }} with '{{ entry.reason }}'. It reported:
+          {{ openwrt_wireless_skipped }}.
+        quiet: true
+      loop: "{{ lab_wireless_skip_entries }}"
+      loop_control:
+        loop_var: entry
+        label: "{{ entry.device }} / {{ entry.iface }}"
+
+    - name: Check the role skipped nothing else
+      ansible.builtin.assert:
+        that:
+          - openwrt_wireless_skipped | length == lab_wireless_skip_entries | length
+        fail_msg: >-
+          The role skipped {{ openwrt_wireless_skipped | length }} entries,
+          expected {{ lab_wireless_skip_entries | length }}.
+        quiet: true
+
+    # Fingerprint the committed file before the run, so the comparison after it
+    # can show that a staging run left the file alone.
+    - name: Fingerprint the committed configuration before the skipping run
+      ansible.builtin.include_tasks: tasks/verify/wireless_file_snapshot.yml
+      vars:
+        lab_snapshot_slot: before
+
+    - name: Fingerprint the committed configuration after the skipping run
+      ansible.builtin.include_tasks: tasks/verify/wireless_file_snapshot.yml
+      vars:
+        lab_snapshot_slot: after
+
+    # The eight lines below are the whole of what this run may change, written
+    # down from the fixture rather than inferred. guestnet.mode is absent
+    # because the fixture already holds ap, and no skip entry contributes
+    # anything because none of them names a section the role can verify.
+    - name: Prove exactly what the skipping run changed
+      ansible.builtin.include_tasks: tasks/verify/wireless_delta.yml
+      vars:
+        lab_delta_what: the skipping run
+        lab_delta_expected:
+          - "wireless.guestnet.ssid='lab-desired-guestnet'"
+          - "wireless.radio0.channel='11'"
+          - "wireless.radio0.country='FR'"
+          - "wireless.radio0.disabled='0'"
+          - "wireless.uplink_ap.ssid='lab-desired-uplink'"
+          - "wireless.uplink_ap.mode='ap'"
+          - "wireless.radio1.channel='48'"
+          - "wireless.radio1.country='FR'"
+
+  always:
+    - name: Restore the fixture and drop what it left pending
+      ansible.builtin.include_tasks: tasks/verify/wireless_restore.yml

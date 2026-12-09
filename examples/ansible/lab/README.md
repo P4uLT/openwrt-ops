@@ -1,7 +1,7 @@
 # Disposable OpenWrt labs
 
-This directory documents two opt-in Molecule scenarios: the [QEMU system
-lab](#run-the-qemu-lab) and the frozen Podman [DHCP/DNS lab](#run-the-podman-lab).
+This directory documents two opt-in Molecule scenarios: the [QEMU lab](#run-the-qemu-lab)
+and the frozen Podman [DHCP/DNS lab](#run-the-podman-lab).
 Both accept no router, custom inventory, or real backup. The
 [default controller checks](../../../ansible/README.md#check-tasks) need
 neither Molecule nor a cached lab image.
@@ -32,9 +32,16 @@ mise exec -- task ansible:lab-deps
 ## Run the QEMU lab
 
 The QEMU scenario boots one official OpenWrt VM under KVM and tests the
-[system-basics role](../../../ansible/roles/openwrt_system_basics/README.md)
-end to end: converge, a second unchanged run, verification of the applied
-settings, a guest reboot, and owned cleanup.
+[openwrt_system role](../../../ansible/roles/openwrt_system/README.md),
+the [openwrt_firewall role](../../../ansible/roles/openwrt_firewall/README.md),
+and the
+[openwrt_wireless role](../../../ansible/roles/openwrt_wireless/README.md)
+end to end: converge on synthetic fixtures, a second unchanged run,
+verification of the applied settings, a guest reboot, and owned cleanup.
+The system role is proved against the live kernel. The firewall and wireless
+roles are proved against UCI contents only, and the wireless run stages its
+writes because this image carries no `wifi-scripts`, so no reload ran. The
+other tracked roles have no guest proof yet.
 
 It needs no extra Galaxy collection, and additionally requires:
 

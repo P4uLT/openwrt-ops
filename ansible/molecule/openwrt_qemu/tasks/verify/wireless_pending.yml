@@ -1,0 +1,30 @@
+---
+# Require an empty delta before disturbing the fixture: UCI overlays pending
+# changes on the file. The caller names the case in lab_delta_guard_what.
+- name: Read what is pending before {{ lab_delta_guard_what }}
+  community.openwrt.command:
+    cmd: uci changes wireless
+  register: lab_wireless_delta_read
+  no_log: true
+  changed_when: false
+
+# A pending change line carries a value, so the read is suppressed and the
+# failure reports names and a count instead. The derivation happens under the
+# same suppression; a fact set that way stays readable outside it.
+- name: Keep which options are pending
+  ansible.builtin.set_fact:
+    lab_wireless_delta_names: >-
+      {{ lab_wireless_delta_read.stdout
+      | regex_findall('wireless[.]([^.=]+)[.]([^=]+)=')
+      | map('join', '.') | list }}
+  no_log: true
+
+- name: Check the guest holds no pending wireless change
+  ansible.builtin.assert:
+    that:
+      - lab_wireless_delta_read.stdout | trim | length == 0
+    fail_msg: >-
+      The guest holds {{ lab_wireless_delta_names | length }} pending wireless
+      changes before {{ lab_delta_guard_what }}, so a later delta would not
+      measure that run alone: {{ lab_wireless_delta_names | sort }}.
+    quiet: true

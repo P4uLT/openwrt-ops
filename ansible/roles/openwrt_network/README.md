@@ -10,7 +10,7 @@ Configure OpenWrt network interfaces: LAN, WAN, and WAN6 (IPv6).
 | `openwrt_network_lan_netmask` | `"255.255.255.0"` | LAN subnet mask |
 | `openwrt_network_lan_protocol` | `"static"` | LAN protocol: `static` or `dhcp` |
 | `openwrt_network_wan_protocol` | `"dhcp"` | WAN protocol: `dhcp`, `static`, or `pppoe` |
-| `openwrt_network_wan6_protocol` | `""` | WAN6 protocol (e.g., `dhcpv6`); empty to skip |
+| `openwrt_network_wan6_protocol` | `"dhcpv6"` | WAN6 protocol: `dhcpv6`, `static`, or `pppoe`; empty to skip |
 | `openwrt_network_globals_ula_prefix` | `""` | IPv6 ULA prefix (e.g., `fd12:3456:789a::1/64`); empty to skip |
 
 ## Example

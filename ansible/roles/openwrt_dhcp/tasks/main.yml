@@ -1,6 +1,120 @@
 ---
 # openwrt_dhcp - Configure DHCP and DNS
 
+- name: Validate static reservation fields
+  ansible.builtin.assert:
+    that:
+      # String guards first: a null or missing value must fail cleanly, not
+      # raise a template error inside the match tests below.
+      - reservation.name | default('') is string
+      - reservation.name | default('') is match('^[a-zA-Z0-9_]+$')
+      - reservation.mac | default('') is string
+      - reservation.mac | default('') is match('^(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$')
+      - reservation.ip | default('') is string
+      - reservation.ip | default('') | trim | length > 0
+    fail_msg: Static reservations need a UCI identifier, a single MAC, and a nonempty IP.
+    quiet: true
+  loop: "{{ openwrt_dhcp_static_hosts }}"
+  loop_control:
+    loop_var: reservation
+    label: "{{ reservation.name | default('unnamed') }}"
+
+- name: Require each desired reservation name once
+  ansible.builtin.assert:
+    that: openwrt_dhcp_static_hosts | map(attribute='name') | unique | length == openwrt_dhcp_static_hosts | length
+    fail_msg: Each static reservation name must be unique.
+    quiet: true
+
+# find_all can return an empty result if UCI cannot load the configuration.
+- name: Check that UCI can load the DHCP configuration
+  community.openwrt.uci:
+    config: dhcp
+    command: show
+  no_log: true
+  changed_when: false
+  when: openwrt_dhcp_static_hosts | length > 0
+
+- name: Find reservations by their option name
+  community.openwrt.uci:
+    config: dhcp
+    command: find_all
+    type: host
+    find:
+      name: "{{ reservation.name }}"
+  loop: "{{ openwrt_dhcp_static_hosts }}"
+  loop_control:
+    loop_var: reservation
+    label: "{{ reservation.name }}"
+  register: openwrt_dhcp_host_matches
+  changed_when: false
+
+- name: Refuse ambiguous reservation names
+  ansible.builtin.assert:
+    that: host_match.result_list | length <= 1
+    fail_msg: "Multiple DHCP reservations have option name '{{ host_match.reservation.name }}'."
+    quiet: true
+  loop: "{{ openwrt_dhcp_host_matches.results }}"
+  loop_control:
+    loop_var: host_match
+    label: "{{ host_match.reservation.name }}"
+
+- name: Read the device of each existing reservation
+  community.openwrt.uci:
+    config: dhcp
+    command: get
+    section: "{{ host_match.result_list | first }}"
+    option: mac
+  loop: "{{ openwrt_dhcp_host_matches.results }}"
+  loop_control:
+    loop_var: host_match
+    label: "{{ host_match.reservation.name }}"
+  when: host_match.result_list | length == 1
+  register: openwrt_dhcp_host_macs
+  changed_when: false
+
+- name: Refuse to take over another device's reservation
+  ansible.builtin.assert:
+    that: host_mac.result_list | map('lower') | list == [host_mac.host_match.reservation.mac | lower]
+    fail_msg: "DHCP reservation '{{ host_mac.host_match.reservation.name }}' does not have the requested single MAC."
+    quiet: true
+  loop: "{{ openwrt_dhcp_host_macs.results }}"
+  loop_control:
+    loop_var: host_mac
+    label: "{{ host_mac.host_match.reservation.name }}"
+  when: not host_mac.skipped | default(false)
+
+# The creation fallback names the section after the reservation. A section
+# may already hold that identifier while carrying a different reservation:
+# the ensure path would adopt it and rewrite name, ip and mac. Refuse first.
+- name: Find sections whose identifier matches a new reservation
+  community.openwrt.uci:
+    config: dhcp
+    command: find_all
+    type: host
+    find:
+      .name: "{{ host_match.reservation.name }}"
+  loop: "{{ openwrt_dhcp_host_matches.results }}"
+  loop_control:
+    loop_var: host_match
+    label: "{{ host_match.reservation.name }}"
+  when: host_match.result_list | length == 0
+  register: openwrt_dhcp_id_matches
+  changed_when: false
+
+- name: Refuse an identifier another reservation already holds
+  ansible.builtin.assert:
+    that: id_match.result_list | default([]) | length == 0
+    fail_msg: >-
+      DHCP section identifier '{{ id_match.host_match.reservation.name }}'
+      already exists with a different reservation. Choose another
+      reservation name.
+    quiet: true
+  loop: "{{ openwrt_dhcp_id_matches.results }}"
+  loop_control:
+    loop_var: id_match
+    label: "{{ id_match.host_match.reservation.name }}"
+  when: not id_match.skipped | default(false)
+
 - name: Set DHCP start address
   community.openwrt.uci:
     config: dhcp
@@ -28,14 +142,33 @@
   when: openwrt_dhcp_lan_enabled
   notify: Commit and reload dhcp
 
-- name: Configure static hosts
+- name: Update the address on an existing reservation without renaming it
   community.openwrt.uci:
     config: dhcp
-    section: host
-    option: "{{ item.name }}"
-    values:
-      - ip="{{ item.ip }}"
-      - mac="{{ item.mac }}"
-  loop: "{{ openwrt_dhcp_static_hosts }}"
-  when: openwrt_dhcp_static_hosts | length > 0
+    command: set
+    section: "{{ host_match.result_list | first }}"
+    option: ip
+    value: "{{ host_match.reservation.ip }}"
+  loop: "{{ openwrt_dhcp_host_matches.results }}"
+  loop_control:
+    loop_var: host_match
+    label: "{{ host_match.reservation.name }}"
+  when: host_match.result_list | length == 1
+  notify: Commit and reload dhcp
+
+- name: Configure static hosts without a matching reservation
+  community.openwrt.uci:
+    config: dhcp
+    command: ensure
+    type: host
+    name: "{{ host_match.reservation.name }}"
+    value:
+      name: "{{ host_match.reservation.name }}"
+      ip: "{{ host_match.reservation.ip }}"
+      mac: "{{ host_match.reservation.mac }}"
+  loop: "{{ openwrt_dhcp_host_matches.results }}"
+  loop_control:
+    loop_var: host_match
+    label: "{{ host_match.reservation.name }}"
+  when: host_match.result_list | length == 0
   notify: Commit and reload dhcp

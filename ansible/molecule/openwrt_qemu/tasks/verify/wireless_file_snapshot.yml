@@ -1,0 +1,15 @@
+---
+# Save committed bytes in the caller's before or after slot. Hide the
+# result because the file contains keys. wireless_delta.yml compares them.
+- name: Read the committed wireless configuration
+  community.openwrt.command:
+    cmd: cat /etc/config/wireless
+  register: lab_file_read
+  no_log: true
+  changed_when: false
+
+- name: Keep the committed configuration in its slot
+  ansible.builtin.set_fact:
+    lab_file_fingerprints: >-
+      {{ (lab_file_fingerprints | default({})) | combine({lab_snapshot_slot: lab_file_read.stdout}) }}
+  no_log: true

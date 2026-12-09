@@ -84,9 +84,6 @@ tasks:
       - >-
         uv run python -I -B -m unittest discover -s tests
         -p test_controller.py -v
-      - >-
-        uv run python -I -B -m unittest discover -s tests
-        -p test_system_basics.py -v
 
   lab-lint:
     desc: Lint the native Molecule playbooks and fixture role
@@ -111,17 +108,19 @@ tasks:
       uv run --group lab molecule test --scenario-name openwrt
 
   lab-qemu-lint:
-    desc: Lint the QEMU scenario and system basics role
+    desc: Lint the QEMU scenario and every tracked role
     deps: [check-installed]
     env: *offline
     cmd: >-
       ANSIBLE_CONFIG="$PWD/ansible.cfg"
       ANSIBLE_ROLES_PATH="$PWD/roles"
       ANSIBLE_INVENTORY="$PWD/../examples/ansible/inventory.yml"
-      uv run ansible-lint molecule/openwrt_qemu roles/openwrt_system_basics
+      uv run ansible-lint molecule/openwrt_qemu roles/
 
   lab-qemu:
-    desc: Test OpenWrt system settings in a disposable QEMU guest (opt-in)
+    desc: >-
+      Test the system, firewall and wireless roles in a disposable QEMU guest
+      (opt-in)
     deps: [check-installed, lab-qemu-lint]
     preconditions:
       - sh: test -x .venv/bin/molecule

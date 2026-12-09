@@ -10,6 +10,5 @@ openwrt_firewall_wan_input: "REJECT"
 openwrt_firewall_wan_output: "ACCEPT"
 openwrt_firewall_wan_forward: "REJECT"
 
-# Forwarding between zones
-openwrt_firewall_forward_lan_wan: "REJECT"
-openwrt_firewall_forward_wan_lan: "REJECT"
+# Zone forwarding policy only. Per-pair forwarding rules (lan->wan and
+# wan->lan) are not implemented, so no forward_*_*_wan variables are offered.

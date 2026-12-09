@@ -7,8 +7,10 @@
     command: commit
   listen: Commit and reload wireless
 
-- name: Reload wireless service
-  community.openwrt.service:
-    name: wireless
-    state: reloaded
+# Commit in both modes. In apply mode, /sbin/wifi requests a global reload
+# from netifd. Keep the command's change and failure result.
+- name: Reload the wireless configuration
+  community.openwrt.command:
+    cmd: /sbin/wifi reload
   listen: Commit and reload wireless
+  when: openwrt_wireless_apply

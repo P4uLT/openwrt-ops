@@ -29,6 +29,29 @@ as an engineering reference only. Do not copy its infrastructure.
 - Use concise English and relative links in docs. Use conventional commits:
   `type(scope): summary`, in the imperative and under 72 characters.
 
+## Keep the lab scenario conventions
+
+- `verify.yml` stays an orchestrator of ordered includes. One check family
+  per file, flat under `tasks/verify/`; every assert carries a `fail_msg`
+  stating its expectation.
+- Any check that leaves pending UCI changes or a disturbed fixture runs after
+  `tasks/verify/reboot.yml`.
+- Keep task files under a `tasks/` path segment and write includes
+  scenario-relative: ansible-lint only classifies files under `tasks/`, and
+  relative includes resolve against the top-level playbook, not the
+  including file.
+- New domains land flat. Create a per-domain subfolder only when the domain
+  reaches 5 files or 400 lines and has helpers shared by 3 or more cases.
+- One shared guest per scenario lifecycle. Spawn a new scenario only when a
+  check family writes a UCI package another family holds pending or fixture
+  state in, needs guest state converge seeding cannot express, or leaves
+  committed state a later family reads. Never run scenarios in parallel;
+  the taskfile paths collide.
+- When gating a run, `changed=0` refers to the idempotence phase; the verify
+  recap normally reports changed tasks from fixture seeding.
+- Measured rationale lives in the ignored local specs under
+  `docs/superpowers/specs/`, not in Git.
+
 ## Protect data
 
 - Treat everything committed to Git as public. Use synthetic fixtures. Keep

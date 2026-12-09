@@ -1,0 +1,148 @@
+---
+- name: Add an anonymous DHCP reservation
+  community.openwrt.uci:
+    config: dhcp
+    command: add
+    type: host
+  register: lab_dhcp_existing
+
+- name: Seed the reservation and an option the role does not manage
+  community.openwrt.uci:
+    config: dhcp
+    section: "{{ lab_dhcp_existing.result }}"
+    value:
+      name: lab_printer
+      mac: '02:00:00:43:00:0A'
+      ip: '192.0.2.40'
+      leasetime: 6h
+    autocommit: true
+
+- name: Declare the existing and new reservations
+  ansible.builtin.set_fact:
+    lab_dhcp_desired:
+      - name: lab_printer
+        mac: '02:00:00:43:00:0a'
+        ip: '192.0.2.41'
+      - name: lab_camera
+        mac: '02:00:00:43:00:0b'
+        ip: '192.0.2.42'
+
+- name: Converge static reservations
+  ansible.builtin.include_role:
+    name: openwrt_dhcp
+  vars:
+    openwrt_dhcp_lan_enabled: false
+    openwrt_dhcp_static_hosts: "{{ lab_dhcp_desired }}"
+
+- name: Count reservations for the existing host
+  community.openwrt.uci:
+    config: dhcp
+    command: find_all
+    type: host
+    find:
+      name: lab_printer
+  register: lab_dhcp_matches
+  changed_when: false
+
+- name: Require exactly one reservation for the existing host
+  ansible.builtin.assert:
+    that: lab_dhcp_matches.result_list | length == 1
+    fail_msg: "Expected one lab_printer reservation, found {{ lab_dhcp_matches.result_list | length }}."
+    quiet: true
+
+- name: Read back the original reservation
+  community.openwrt.uci:
+    config: dhcp
+    command: get
+    section: "{{ lab_dhcp_existing.result }}"
+    option: "{{ item.option }}"
+  loop:
+    - { option: ip, value: '192.0.2.41' }
+    - { option: mac, value: '02:00:00:43:00:0A' }
+    - { option: leasetime, value: 6h }
+  register: lab_dhcp_original
+  changed_when: false
+
+- name: Check the updated IP and preserved options
+  ansible.builtin.assert:
+    that: item.result == item.item.value
+    fail_msg: "{{ item.item.option }} is '{{ item.result }}', expected '{{ item.item.value }}'."
+    quiet: true
+  loop: "{{ lab_dhcp_original.results }}"
+  loop_control:
+    label: "{{ item.item.option }}"
+
+- name: Read the new named reservation
+  community.openwrt.uci:
+    config: dhcp
+    command: get
+    section: lab_camera
+    option: ip
+  register: lab_dhcp_created
+  changed_when: false
+
+- name: Check the new reservation was created
+  ansible.builtin.assert:
+    that: lab_dhcp_created.result == '192.0.2.42'
+    fail_msg: "The new lab_camera reservation is '{{ lab_dhcp_created.result }}', expected '192.0.2.42'."
+    quiet: true
+
+- name: Commit first-pass DHCP changes
+  ansible.builtin.meta: flush_handlers
+
+- name: Converge the same static reservations again
+  ansible.builtin.include_role:
+    name: openwrt_dhcp
+  vars:
+    openwrt_dhcp_lan_enabled: false
+    openwrt_dhcp_static_hosts: "{{ lab_dhcp_desired }}"
+
+- name: Read pending DHCP changes after the second run
+  community.openwrt.uci:
+    config: dhcp
+    command: changes
+  register: lab_dhcp_pending
+  changed_when: false
+
+- name: Require the second run to leave no pending changes
+  ansible.builtin.assert:
+    that: lab_dhcp_pending.result | trim | length == 0
+    fail_msg: >-
+      The second run left '{{ lab_dhcp_pending.result | trim }}' pending,
+      expected no pending DHCP changes.
+    quiet: true
+
+- name: Add a second section with the camera reservation name
+  community.openwrt.uci:
+    config: dhcp
+    command: ensure
+    type: host
+    name: lab_duplicate_camera
+    value:
+      name: lab_camera
+      mac: '02:00:00:43:00:0c'
+      ip: '192.0.2.43'
+    autocommit: true
+
+- name: Add a named section another device already uses
+  community.openwrt.uci:
+    config: dhcp
+    command: ensure
+    type: host
+    name: lab_hijack
+    value:
+      name: lab_other_host
+      mac: '02:00:00:43:00:0e'
+      ip: '192.0.2.45'
+    autocommit: true
+
+- name: Check that the role refuses conflicting reservations before writing
+  ansible.builtin.include_tasks: tasks/verify/dhcp_refusal.yml
+  loop:
+    - { name: lab_camera, mac: '02:00:00:43:00:0b', message: 'Multiple DHCP reservations' }
+    - { name: lab_printer, mac: '02:00:00:43:00:0d', message: 'does not have the requested single MAC' }
+    - { name: lab_hijack, mac: '02:00:00:43:00:0f', message: 'already exists with a different reservation' }
+    - { name: null, mac: '02:00:00:43:00:10', message: 'Static reservations need a UCI identifier' }
+  loop_control:
+    loop_var: lab_dhcp_conflict
+    label: "{{ lab_dhcp_conflict.name | default('unnamed') }}"

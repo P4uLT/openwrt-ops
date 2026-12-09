@@ -1,9 +1,6 @@
 ---
-# Create-time checks before the guest exists: a non-root controller, private
-# absolute paths, usable QEMU/KVM, an empty private work directory, the
-# cached pinned image and its digest, free disk space, and a free port.
-# Controller = the account running Molecule. Work directory = Molecule's
-# per-run private folder (variable lab_work_dir, mode 0700).
+# Check the host, KVM, private paths, cached image, disk space and port
+# before QEMU starts. lab_work_dir is Molecule's 0700 per-run directory.
 - name: Check the controller is not root
   ansible.builtin.include_tasks: controller.yml
 

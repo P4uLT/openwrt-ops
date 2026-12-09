@@ -1,0 +1,54 @@
+---
+# Compare full, unordered UCI delta lines from an empty baseline. Keep
+# deletion lines (-wireless...), which have no '='. A multiline pattern
+# reads newlines without relying on a Jinja string escape in folded YAML.
+# Use no_log for values. Report only option names and counts.
+- name: Read what is pending after {{ lab_delta_what }}
+  community.openwrt.command:
+    cmd: uci changes wireless
+  register: lab_delta_read
+  no_log: true
+  changed_when: false
+
+- name: Keep the complete change lines of {{ lab_delta_what }}
+  ansible.builtin.set_fact:
+    lab_delta_lines: >-
+      {{ lab_delta_read.stdout | regex_findall('(?m)^.+$') | list }}
+    lab_delta_names: >-
+      {{ lab_delta_read.stdout | regex_findall('wireless[.]([^.=]+)[.]([^=]+)=')
+      | map('join', '.') | list }}
+    # A deletion prints as -wireless.<section>.<option> with no equals sign, so
+    # it needs its own pattern. Reporting it by name keeps the failure legible
+    # without the comparison depending on the shape of that line.
+    lab_delta_removed: >-
+      {{ lab_delta_read.stdout | regex_findall('(?m)^-(wireless[.][^=\n]+)$') | list }}
+  no_log: true
+
+- name: Check the pending change set is exactly the expected one for {{ lab_delta_what }}
+  ansible.builtin.assert:
+    that:
+      - lab_delta_lines | sort == lab_delta_expected | sort
+    # The comparison is on full lines, but the message reports names with their
+    # values stripped, so a failing assertion cannot put a key in a run log.
+    fail_msg: >-
+      {{ lab_delta_what }} changed {{ lab_delta_lines | sort | length }} lines
+      where {{ lab_delta_expected | length }} were expected. It added or set
+      {{ lab_delta_names | sort }} and removed {{ lab_delta_removed | sort }};
+      what was expected is
+      {{ lab_delta_expected | map('regex_replace', '^wireless[.]', '')
+      | map('regex_replace', '[=].*$', '') | sort }}.
+    quiet: true
+
+# An exact pending delta alone cannot prove the committed file stayed intact.
+- name: Check the run staged its changes rather than committed them for {{ lab_delta_what }}
+  ansible.builtin.assert:
+    that:
+      # Bracket access, not attribute access: Jinja resolves a missing key on a
+      # dict as an error here rather than as undefined, which would report a
+      # templating fault instead of the mismatch this assertion is for.
+      - lab_file_fingerprints['before'] == lab_file_fingerprints['after']
+    fail_msg: >-
+      {{ lab_delta_what }} changed the committed configuration file. A staging
+      run leaves what it writes pending, and the delta above is what it should
+      have left pending.
+    quiet: true

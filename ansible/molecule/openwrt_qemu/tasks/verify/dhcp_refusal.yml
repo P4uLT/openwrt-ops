@@ -1,0 +1,56 @@
+---
+- name: Record the committed DHCP file before the refusal
+  community.openwrt.slurp:
+    src: /etc/config/dhcp
+  register: lab_dhcp_before
+  changed_when: false
+
+- name: Clear the previous refusal result
+  ansible.builtin.set_fact:
+    lab_dhcp_refusal: ''
+
+- name: Attempt the conflicting reservation
+  block:
+    - name: Run the DHCP role with the conflicting input
+      ansible.builtin.include_role:
+        name: openwrt_dhcp
+      vars:
+        openwrt_dhcp_lan_enabled: false
+        openwrt_dhcp_static_hosts:
+          - name: "{{ lab_dhcp_conflict.name }}"
+            mac: "{{ lab_dhcp_conflict.mac }}"
+            ip: '192.0.2.44'
+  rescue:
+    - name: Capture the failed assertion's reason
+      ansible.builtin.set_fact:
+        lab_dhcp_refusal: >-
+          {{ ansible_failed_result.results | default([ansible_failed_result])
+          | selectattr('msg', 'defined') | map(attribute='msg') | join(' ') }}
+
+- name: Read the committed DHCP file after the refusal
+  community.openwrt.slurp:
+    src: /etc/config/dhcp
+  register: lab_dhcp_after
+  changed_when: false
+
+- name: Read the pending DHCP changes after the refusal
+  community.openwrt.uci:
+    config: dhcp
+    command: changes
+  register: lab_dhcp_refused_delta
+  changed_when: false
+
+- name: Check the refusal and the unchanged DHCP state
+  ansible.builtin.assert:
+    that:
+      - lab_dhcp_conflict.message in lab_dhcp_refusal
+      - lab_dhcp_after.content == lab_dhcp_before.content
+      - lab_dhcp_refused_delta.result | trim | length == 0
+    fail_msg: >-
+      The refusal of
+      {{ lab_dhcp_conflict.name | default('unnamed', true) }} failed: the
+      role reported '{{ lab_dhcp_refusal }}', expected it to contain
+      '{{ lab_dhcp_conflict.message }}'; the file matches before the refusal
+      ({{ lab_dhcp_after.content == lab_dhcp_before.content }}) and
+      '{{ lab_dhcp_refused_delta.result | trim }}' changes are pending.
+    quiet: true

@@ -39,7 +39,9 @@
     section: wan6
     option: proto
     value: "{{ openwrt_network_wan6_protocol }}"
-  when: openwrt_network_wan6_protocol
+  # An empty value means "not wanted": the write is skipped, never run with
+  # an empty value, which UCI reads as a request to delete the option.
+  when: openwrt_network_wan6_protocol | string | length > 0
   notify: Commit and reload network
 
 - name: Set ULA prefix
@@ -48,5 +50,5 @@
     section: globals
     option: ula_prefix
     value: "{{ openwrt_network_globals_ula_prefix }}"
-  when: openwrt_network_globals_ula_prefix
+  when: openwrt_network_globals_ula_prefix | string | length > 0
   notify: Commit and reload network

@@ -14,6 +14,12 @@
 # inline multiline pattern reads the lines instead, and re interprets the
 # escapes in the pattern itself.
 #
+# The pattern takes every non-empty line and filters on nothing. A UCI
+# deletion prints without an equals sign and starts with a hyphen, so a pattern
+# anchored on the config name would drop it: the run under test would then look
+# identical to one that never touched the option, and a deletion where an
+# addition was expected would pass. Filtering by prefix is how that bug hides.
+#
 # The read and the derivation are suppressed because a change line carries a
 # value. The assertion reports names and counts, never values, so it can stay
 # legible. A fact derived under no_log is still readable outside it.
@@ -27,20 +33,28 @@
 - name: Keep the complete change lines of {{ lab_delta_what }}
   ansible.builtin.set_fact:
     lab_delta_lines: >-
-      {{ lab_delta_read.stdout | regex_findall('(?m)^wireless\..*$') | list }}
+      {{ lab_delta_read.stdout | regex_findall('(?m)^.+$') | list }}
     lab_delta_names: >-
       {{ lab_delta_read.stdout | regex_findall('wireless[.]([^.=]+)[.]([^=]+)=')
       | map('join', '.') | list }}
+    # A deletion prints as -wireless.<section>.<option> with no equals sign, so
+    # it needs its own pattern. Reporting it by name keeps the failure legible
+    # without the comparison depending on the shape of that line.
+    lab_delta_removed: >-
+      {{ lab_delta_read.stdout | regex_findall('(?m)^-(wireless[.][^=\n]+)$') | list }}
   no_log: true
 
 - name: Check the pending change set is exactly the expected one for {{ lab_delta_what }}
   ansible.builtin.assert:
     that:
       - lab_delta_lines | sort == lab_delta_expected | sort
+    # The comparison is on full lines, but the message reports names with their
+    # values stripped, so a failing assertion cannot put a key in a run log.
     fail_msg: >-
-      {{ lab_delta_what }} changed {{ lab_delta_lines | sort | length }} options
-      where {{ lab_delta_expected | length }} were expected. What it changed is
-      {{ lab_delta_names | sort }}; what was expected is
+      {{ lab_delta_what }} changed {{ lab_delta_lines | sort | length }} lines
+      where {{ lab_delta_expected | length }} were expected. It added or set
+      {{ lab_delta_names | sort }} and removed {{ lab_delta_removed | sort }};
+      what was expected is
       {{ lab_delta_expected | map('regex_replace', '^wireless[.]', '')
       | map('regex_replace', '[=].*$', '') | sort }}.
     quiet: true

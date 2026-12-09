@@ -56,6 +56,11 @@
         config: wireless
         command: commit
 
+    - name: Fingerprint the committed configuration before the list-link run
+      ansible.builtin.include_tasks: tasks/wireless_file_snapshot.yml
+      vars:
+        lab_snapshot_slot: before
+
     - name: Converge the role against it
       ansible.builtin.include_role:
         name: openwrt_wireless
@@ -69,6 +74,11 @@
             ssid: lab-desired-listlink
             mode: ap
 
+    - name: Fingerprint the committed configuration after the list-link run
+      ansible.builtin.include_tasks: tasks/wireless_file_snapshot.yml
+      vars:
+        lab_snapshot_slot: after
+
     - name: Check the role verified the entry rather than skipping it
       ansible.builtin.assert:
         that:
@@ -77,6 +87,21 @@
           The role skipped {{ openwrt_wireless_skipped }}. A single-element list
           link names one device and must be verifiable, not skipped.
         quiet: true
+
+    # Checking the committed file alone would miss a rewrite that is only
+    # staged: the file would still hold its list, and the run would pass while
+    # sitting on a pending scalar link. The exact delta closes that, and the
+    # three lines below are the whole of it. mode is absent because the seeded
+    # interface already holds ap, and device is absent because the role reads
+    # the link and never writes it.
+    - name: Prove exactly what the list-link run changed
+      ansible.builtin.include_tasks: tasks/wireless_delta.yml
+      vars:
+        lab_delta_what: the list-link run
+        lab_delta_expected:
+          - "wireless.lab_listlink.ssid='lab-desired-listlink'"
+          - "wireless.radio0.channel='6'"
+          - "wireless.radio0.country='FR'"
 
     # Read the section the case seeded, and nothing else. The range ends at the
     # next section header, so no other section's options can be pulled in, and

@@ -135,10 +135,16 @@
   changed_when: false
   when: openwrt_wireless_radios | length > 0
 
+# The default is 1, not 0. A command that never ran has no exit status, and
+# treating a missing one as success would let the run proceed on a configuration
+# nothing ever read. default(1) refuses it, and still accepts the documented
+# absent-configuration case, where uci really does return 0 and reads the file
+# as empty: there the role reports no eligible targets rather than refusing.
 - name: Refuse a wireless configuration UCI cannot load
   ansible.builtin.assert:
     that:
-      - openwrt_wireless_load.rc | default(0) == 0
+      - openwrt_wireless_load.rc is defined
+      - openwrt_wireless_load.rc == 0
     fail_msg: >-
       UCI cannot load the wireless configuration, so every lookup below would
       match nothing and report a radio the role cannot verify. The role refuses

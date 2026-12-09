@@ -62,12 +62,8 @@ lab_firewall_desired:
     output: ACCEPT
     forward: DROP
 
-# The six variables the firewall refusal cases hand the role, spelled flat
-# because that is the role's interface. Five of them differ from what the
-# fixture seeds, so a role that wrote the entries it could before meeting a
-# refusal would change the file. The LAN input stays ACCEPT on both sides:
-# that is the policy the guest is reachable under, and the fixture already
-# seeds it that way.
+# Flat role inputs for refusals. Keep LAN input ACCEPT for lab SSH; the
+# other policies differ from the seed, which exposes premature writes.
 lab_firewall_refusal_vars:
   openwrt_firewall_lan_input: ACCEPT
   openwrt_firewall_lan_output: ACCEPT
@@ -154,15 +150,8 @@ lab_wireless_desired:
     channel: '48'
     ssid: lab-desired-uplink
     mode: ap
-# Sections the skip cases need. The role never creates one, so the fixture is
-# extended for the run that needs it and put back afterwards.
-# The devices and interfaces the skip run adds. The role refuses a list that
-# names one device or one interface twice, so every skip case needs its own
-# pair. The role never creates a section, so the fixture is extended for this
-# run and put back afterwards.
-#
-# Each interface carries a different way of being wrong: linked elsewhere,
-# linked to two devices, and not linked at all.
+# Give every skip case a distinct pair. These synthetic links point to the
+# wrong device, multiple devices, or no device.
 lab_wireless_skip_devices:
   - radio9
   - radio8
@@ -179,13 +168,8 @@ lab_wireless_skip_sections:
   - lab_nolink
   - lab_orphan
   - lab_wild
-# The entries the role must skip, each with the reason it must report. They
-# carry the same keys as a real entry, because a caller declares a whole radio
-# and only then discovers that its interface cannot be verified.
-#
-# lab_ghost is deliberately absent, radio9 is deliberately a device rather
-# than an interface, lab_absent is deliberately absent as a device, and
-# guestnet is deliberately an interface offered as a device.
+# Skip inputs and expected reasons. lab_ghost and lab_absent are absent;
+# radio9 and guestnet exercise wrong section types.
 lab_wireless_skip_entries:
   - device: radio9
     iface: lab_ghost
@@ -239,12 +223,8 @@ lab_wireless_skip_entries:
 # The channel the valid pair is moved to during the skip run, so that a run
 # which skipped everything and converged nothing cannot pass by doing nothing.
 lab_wireless_skip_valid_channel: '11'
-# An entry that skips against the plain fixture, with no disturbance first.
-# The device is real and the interface is not, so the skip reason is the
-# interface one rather than the device one. It carries the same keys as a real
-# entry, including the reason the role has to report, and every value differs
-# from what the fixture seeds so a run that wrote instead of skipping would
-# leave a delta.
+# The plain fixture has the device but not the iface. The desired values
+# differ from the seed so an unintended write would leave a delta.
 lab_wireless_unresolvable_entry:
   device: radio1
   iface: lab_noiface
@@ -259,11 +239,8 @@ lab_wireless_unresolvable_entry:
 lab_wireless_iface_key_seed:
   guestnet: lab-synthetic-guestnet-key
   uplink_ap: lab-synthetic-uplink-key
-# An entry the role must refuse before it reads or writes anything. The base
-# entry is well formed, so each case breaks exactly one field and the message
-# has to name that field. A null and a blank string are both refusals: UCI
-# reads them as loss of the option, so an accidental value must never reach a
-# write as one.
+# Each refusal changes one field of a valid entry. Require a diagnostic
+# before the entry reaches UCI, where null or empty can delete an option.
 lab_wireless_refusal_base:
   device: radio0
   iface: guestnet

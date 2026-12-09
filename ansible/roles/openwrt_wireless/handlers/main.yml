@@ -7,8 +7,12 @@
     command: commit
   listen: Commit and reload wireless
 
+# The commit still runs when the role is only staging. Only the reload is
+# skipped, so a staged configuration is on disk and takes effect on the next
+# reload or reboot.
 - name: Reload wireless service
   community.openwrt.service:
     name: wireless
     state: reloaded
   listen: Commit and reload wireless
+  when: openwrt_wireless_apply

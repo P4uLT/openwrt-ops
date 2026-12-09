@@ -19,6 +19,7 @@
   roles:
     - openwrt_system
     - openwrt_firewall
+    - openwrt_wireless
   vars:
     openwrt_system_hostname: "{{ lab_desired.hostname }}"
     openwrt_system_timezone_name: "{{ lab_desired.zonename }}"
@@ -35,3 +36,7 @@
     openwrt_firewall_wan_input: "{{ lab_firewall_desired.wan.input }}"
     openwrt_firewall_wan_output: "{{ lab_firewall_desired.wan.output }}"
     openwrt_firewall_wan_forward: "{{ lab_firewall_desired.wan.forward }}"
+    # The guest ships no wifi-scripts, so the reload cannot run. Staging is
+    # the supported mode here; see the role's own README.
+    openwrt_wireless_apply: false
+    openwrt_wireless_radios: "{{ lab_wireless_desired }}"

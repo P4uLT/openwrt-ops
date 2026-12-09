@@ -1,13 +1,32 @@
 ---
 # openwrt_wireless defaults
 
-# Wireless configuration
-openwrt_wireless_country: "FR"
-openwrt_wireless_disabled: false
+# Whether the role applies what it writes. When false the role still writes
+# and commits, but does not reload, so the configuration takes effect on the
+# next reload or reboot instead. Preparing a configuration to apply later is
+# a real operational need, and it is also what lets a device without
+# wifi-scripts be configured at all.
+openwrt_wireless_apply: true
 
-# Radio 0 (2.4GHz). The role configures radio0 only; a second radio is not
-# implemented, so no radio1 variables are offered.
-openwrt_wireless_radio0_enabled: true
-openwrt_wireless_radio0_ssid: "OpenWrt"
-openwrt_wireless_radio0_mode: "ap"
-openwrt_wireless_radio0_channel: "auto"
+# The radios the role manages. Empty by default: the role carries no hardware
+# identifiers and does not edit a radio it was not told about.
+#
+# An entry names two sections that already exist on the router. `device` is
+# the wifi-device section, which owns country, channel and disabled. `iface`
+# is the wifi-iface section, which owns ssid and mode. `disabled` is optional.
+#
+#   openwrt_wireless_radios:
+#     - device: radio0
+#       iface: default_radio0
+#       country: FR
+#       channel: auto
+#       ssid: MyNetwork
+#       mode: ap
+#     - device: radio1
+#       iface: default_radio1
+#       country: FR
+#       channel: 36
+#       ssid: MyNetwork-5G
+#       mode: ap
+#       disabled: false
+openwrt_wireless_radios: []

@@ -1,46 +1,240 @@
 ---
-# openwrt_wireless - Configure wireless interfaces
+# openwrt_wireless - Configure OpenWrt wireless radios
+#
+# A radio is two UCI sections. The wifi-device owns the hardware and carries
+# country, channel and disabled. The wifi-iface owns the network and carries
+# ssid and mode. Neither schema carries the other's options, so writing ssid
+# onto the device puts it where wifi-scripts never reads it.
+#
+# The device option of an interface is never written. wireless.uc reads it
+# with parse_array and supports MLO, while libuci replaces a list with a
+# scalar option, so rewriting the link on every convergence could flatten a
+# deliberate multi-device interface. The role verifies the existing link
+# instead, and skips an entry it cannot verify rather than guessing.
+#
+# Nothing here creates a section. A skeleton wifi-device without type, phy
+# and path, or an interface without a network and no security, is not a
+# configuration worth having, and creating one belongs to a contract where
+# the link is stated at creation time.
 
-- name: Set wireless country
+# Every fact below accumulates across loop iterations, and a set_fact survives
+# into the next play of the same run. Without this reset, converging the role
+# twice in one run would report the first run's decisions as the second's.
+- name: Start this run from an empty decision
+  ansible.builtin.set_fact:
+    openwrt_wireless_device_sections: {}
+    openwrt_wireless_iface_sections: {}
+    openwrt_wireless_links: {}
+    openwrt_wireless_actionable: []
+    openwrt_wireless_skipped: []
+    openwrt_wireless_writes: []
+
+- name: Check every radio entry names a device, an interface and its values
+  ansible.builtin.assert:
+    that:
+      - radio.device | default('') | trim | length > 0
+      - radio.iface | default('') | trim | length > 0
+      - radio.country is defined
+      - radio.channel is defined
+      - radio.ssid is defined
+      - radio.mode is defined
+    fail_msg: >-
+      An entry of openwrt_wireless_radios is missing a device identifier, an
+      iface identifier, or one of country, channel, ssid and mode: {{ radio }}.
+    quiet: true
+  loop: "{{ openwrt_wireless_radios }}"
+  loop_control:
+    loop_var: radio
+    label: "{{ radio.device | default('?') }} / {{ radio.iface | default('?') }}"
+
+# Duplicate identifiers would let one entry's write be attributed to another,
+# so both are checked before anything is read or written.
+- name: Check every device and every interface is named once
+  ansible.builtin.assert:
+    that:
+      - openwrt_wireless_devices | length == openwrt_wireless_radios | length
+      - openwrt_wireless_ifaces | length == openwrt_wireless_radios | length
+    fail_msg: >-
+      openwrt_wireless_radios must name each device and each interface once.
+      Devices {{ openwrt_wireless_devices }}; interfaces
+      {{ openwrt_wireless_ifaces }}.
+    quiet: true
+  vars:
+    openwrt_wireless_devices: >-
+      {{ openwrt_wireless_radios | map(attribute='device') | unique | list }}
+    openwrt_wireless_ifaces: >-
+      {{ openwrt_wireless_radios | map(attribute='iface') | unique | list }}
+
+# Sections are addressed by name, and the name the caller gives has to be a
+# section of the type the option belongs to. find_all matches the section name
+# the UCI cursor exposes as '.name' and returns nothing rather than failing
+# when there is no match, which is what lets a bad identifier become a skip.
+# Both loops below keep Ansible's default loop variable. A renamed loop var
+# is echoed into the result under its own name, so the item the read was made
+# for would not be reachable as .item afterwards, and the join back to the
+# radio list would have to go through the loop index.
+- name: Resolve each declared device by the name its section carries
   community.openwrt.uci:
     config: wireless
-    section: radio0
-    option: country
-    value: "{{ openwrt_wireless_country }}"
-  when: openwrt_wireless_radio0_enabled
-  notify: Commit and reload wireless
+    command: find_all
+    type: wifi-device
+    find:
+      .name: "{{ item.device }}"
+  register: openwrt_wireless_device_lookups
+  loop: "{{ openwrt_wireless_radios }}"
+  loop_control:
+    label: "{{ item.device }}"
+  changed_when: false
 
-- name: Enable or disable wireless
+- name: Resolve each declared interface by the name its section carries
   community.openwrt.uci:
     config: wireless
-    section: radio0
-    option: disabled
-    value: "{{ openwrt_wireless_disabled | ternary('1', '0') }}"
-  notify: Commit and reload wireless
+    command: find_all
+    type: wifi-iface
+    find:
+      .name: "{{ item.iface }}"
+  register: openwrt_wireless_iface_lookups
+  loop: "{{ openwrt_wireless_radios }}"
+  loop_control:
+    label: "{{ item.iface }}"
+  changed_when: false
 
-- name: Set radio0 SSID
+# The matches are kept as a count per identifier, not as the match lists. A
+# list carried through a template comes back as a string on a controller
+# without native types, and its length would then be the length of its text.
+# Keying by identifier also keeps the lookup out of the loop index, which
+# task-level vars cannot see.
+- name: Remember how many device sections each identifier resolved to
+  ansible.builtin.set_fact:
+    openwrt_wireless_device_sections: >-
+      {{ openwrt_wireless_device_sections
+      | combine({found.item.device: found.result_list | length}) }}
+  loop: "{{ openwrt_wireless_device_lookups.results }}"
+  loop_control:
+    loop_var: found
+    label: "{{ found.item.device }}"
+
+- name: Remember how many interface sections each identifier resolved to
+  ansible.builtin.set_fact:
+    openwrt_wireless_iface_sections: >-
+      {{ openwrt_wireless_iface_sections
+      | combine({found.item.iface: found.result_list | length}) }}
+  loop: "{{ openwrt_wireless_iface_lookups.results }}"
+  loop_control:
+    loop_var: found
+    label: "{{ found.item.iface }}"
+
+# Read only where both identifiers resolved, so the read is not spent on a
+# section the role will not touch. failed_when keeps an interface that carries
+# no device option at all a skip rather than a failure.
+- name: Read the device link of each interface the role can still act on
   community.openwrt.uci:
     config: wireless
-    section: radio0
-    option: ssid
-    value: "{{ openwrt_wireless_radio0_ssid }}"
-  when: openwrt_wireless_radio0_enabled
-  notify: Commit and reload wireless
+    section: "{{ item.iface }}"
+    option: device
+  register: openwrt_wireless_link_reads
+  loop: "{{ openwrt_wireless_radios }}"
+  loop_control:
+    label: "{{ item.iface }}"
+  when: >-
+    openwrt_wireless_device_sections[item.device] | default(0) == 1
+    and openwrt_wireless_iface_sections[item.iface] | default(0) == 1
+  failed_when: false
+  changed_when: false
 
-- name: Set radio0 mode
+# The link is stored joined, not as a list, for the same reason the counts
+# are: a list through a template becomes a string, and comparing that string
+# to the declared device would silently skip every entry.
+- name: Remember the device link each of those interfaces carries
+  ansible.builtin.set_fact:
+    openwrt_wireless_links: >-
+      {{ openwrt_wireless_links
+      | combine({link.item.iface:
+                 link.result_list | default([]) | join(', ')}) }}
+  loop: "{{ openwrt_wireless_link_reads.results }}"
+  loop_control:
+    loop_var: link
+    label: "{{ link.item.iface }}"
+
+# One verdict per entry, computed once and reused by the skip report and the
+# writes, so the two can never disagree about which entries are actionable.
+- name: Decide what the role can do with each entry
+  ansible.builtin.set_fact:
+    openwrt_wireless_actionable: >-
+      {{ openwrt_wireless_actionable + ([radio] if verdict == 'act' else []) }}
+    openwrt_wireless_skipped: >-
+      {{ openwrt_wireless_skipped
+      + ([] if verdict == 'act'
+      else [{'device': radio.device, 'iface': radio.iface,
+             'reason': openwrt_wireless_reason | trim}]) }}
+  loop: "{{ openwrt_wireless_radios }}"
+  loop_control:
+    loop_var: radio
+    label: "{{ radio.device }} / {{ radio.iface }}"
+  vars:
+    verdict: >-
+      {{ 'act' if openwrt_wireless_device_count | int == 1
+      and openwrt_wireless_iface_count | int == 1
+      and openwrt_wireless_link == radio.device else 'skip' }}
+    # One reason per failure, in the order the checks run, so the first check
+    # that fails is the one reported. The identifiers are not quoted: they are
+    # alphanumeric with underscores, and the sentence reads without them.
+    openwrt_wireless_reason: >-
+      {{ 'no unique wifi-device section is named ' ~ radio.device
+      if openwrt_wireless_device_count | int != 1
+      else 'no unique wifi-iface section is named ' ~ radio.iface
+      if openwrt_wireless_iface_count | int != 1
+      else radio.iface ~ ' carries no device link the role can verify'
+      if openwrt_wireless_link | length == 0
+      else radio.iface ~ ' links to ' ~ openwrt_wireless_link
+      ~ ', not to ' ~ radio.device }}
+    openwrt_wireless_device_count: >-
+      {{ openwrt_wireless_device_sections[radio.device] | default(0) }}
+    openwrt_wireless_iface_count: >-
+      {{ openwrt_wireless_iface_sections[radio.iface] | default(0) }}
+    openwrt_wireless_link: >-
+      {{ openwrt_wireless_links[radio.iface] | default('') }}
+
+- name: Report the radios the role skipped and why
+  ansible.builtin.debug:
+    msg: >-
+      Skipped {{ openwrt_wireless_skipped | length }} of
+      {{ openwrt_wireless_radios | length }} radios; the sections they name are
+      left untouched:
+      {% for skip in openwrt_wireless_skipped %}
+      {{ skip.device }} / {{ skip.iface }}: {{ skip.reason }}
+      {% endfor %}
+  when: openwrt_wireless_skipped | length > 0
+
+# Every option the entry owns, on the section that owns it. Spelled out
+# instead of left to the module's default command, and the device option is
+# absent from this list by construction.
+- name: Describe the option each actionable entry owns and the section owning it
+  ansible.builtin.set_fact:
+    openwrt_wireless_writes: >-
+      {{ openwrt_wireless_writes + [
+           {'section': radio.device, 'option': 'country', 'value': radio.country},
+           {'section': radio.device, 'option': 'channel', 'value': radio.channel},
+           {'section': radio.iface, 'option': 'ssid', 'value': radio.ssid},
+           {'section': radio.iface, 'option': 'mode', 'value': radio.mode},
+         ]
+         + ([{'section': radio.device, 'option': 'disabled',
+              'value': radio.disabled | ternary('1', '0')}]
+            if radio.disabled is defined else []) }}
+  loop: "{{ openwrt_wireless_actionable }}"
+  loop_control:
+    loop_var: radio
+    label: "{{ radio.device }} / {{ radio.iface }}"
+
+- name: Write each option to the section that owns it
   community.openwrt.uci:
     config: wireless
-    section: radio0
-    option: mode
-    value: "{{ openwrt_wireless_radio0_mode }}"
-  when: openwrt_wireless_radio0_enabled
-  notify: Commit and reload wireless
-
-- name: Set radio0 channel
-  community.openwrt.uci:
-    config: wireless
-    section: radio0
-    option: channel
-    value: "{{ openwrt_wireless_radio0_channel }}"
-  when: openwrt_wireless_radio0_enabled
+    section: "{{ write.section }}"
+    option: "{{ write.option }}"
+    command: set
+    value: "{{ write.value }}"
+  loop: "{{ openwrt_wireless_writes }}"
+  loop_control:
+    loop_var: write
+    label: "{{ write.section }}.{{ write.option }}"
   notify: Commit and reload wireless

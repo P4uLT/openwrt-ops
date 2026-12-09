@@ -22,3 +22,23 @@
     dest: "{{ lab_firewall_config }}"
     mode: '0644'
   when: not lab_firewall_staged.result_list
+
+# The same guard, for the same reason. The wireless marker is an option value
+# rather than a section name because find_all matches option values only, and
+# the role never writes that value anywhere.
+- name: Check whether this guest already carries the wireless fixture
+  community.openwrt.uci:
+    config: wireless
+    command: find_all
+    type: wifi-iface
+    find:
+      network: "{{ lab_wireless_unmanaged_network }}"
+  register: lab_wireless_staged
+  changed_when: false
+
+- name: Stage the synthetic wireless configuration
+  community.openwrt.copy:
+    src: "{{ lab_wireless_fixture }}"
+    dest: "{{ lab_wireless_config }}"
+    mode: '0644'
+  when: not lab_wireless_staged.result_list

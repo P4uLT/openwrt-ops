@@ -302,3 +302,643 @@
       The guest holds {{ lab_zones_restored.result_list | length }} zones after
       the restores, expected {{ lab_firewall_fixture_zones }}.
     quiet: true
+
+# ---- wireless ------------------------------------------------------------
+#
+# A radio is two sections: a wifi-device owning country and channel, and a
+# wifi-iface owning ssid and mode. Everything below reads the value back on
+# the section that owns it, so a role that wrote ssid onto the device shows
+# up as a device carrying an option it should not have.
+
+- name: Count the wireless device and interface sections the guest holds
+  community.openwrt.uci:
+    config: wireless
+    command: find_all
+    type: "{{ item }}"
+  register: lab_wireless_section_counts
+  loop:
+    - wifi-device
+    - wifi-iface
+  loop_control:
+    label: "{{ item }}"
+  changed_when: false
+
+# The expected count comes from the fixture file, not from the guest, so a
+# section the role invented or dropped cannot agree with itself.
+- name: Count the wireless sections the fixture seeds
+  ansible.builtin.set_fact:
+    lab_wireless_fixture_devices: >-
+      {{ (lookup('ansible.builtin.file', lab_wireless_fixture)).splitlines()
+      | select('match', '^config wifi-device') | list | length }}
+    lab_wireless_fixture_ifaces: >-
+      {{ (lookup('ansible.builtin.file', lab_wireless_fixture)).splitlines()
+      | select('match', '^config wifi-iface') | list | length }}
+
+- name: Check the role created no section and dropped none
+  ansible.builtin.assert:
+    that:
+      - lab_wireless_section_counts.results[0].result_list | length
+        == lab_wireless_fixture_devices | int
+      - lab_wireless_section_counts.results[1].result_list | length
+        == lab_wireless_fixture_ifaces | int
+    fail_msg: >-
+      The fixture seeds {{ lab_wireless_fixture_devices }} devices and
+      {{ lab_wireless_fixture_ifaces }} interfaces
+      ({{ lab_wireless_ifaces | join(', ') }} and {{ lab_wireless_unmanaged }});
+      the guest holds
+      {{ lab_wireless_section_counts.results[0].result_list | length }} devices
+      and
+      {{ lab_wireless_section_counts.results[1].result_list | length }}
+      interfaces.
+    quiet: true
+
+# The assertion that fails against the old code, so it runs first: a device
+# carrying an ssid is the defect itself, while the value checks below only
+# show its consequence. It reads option presence rather than a value, because
+# reading an option a section does not carry fails the task instead of
+# returning an empty value.
+- name: List the device sections that carry an ssid option
+  community.openwrt.uci:
+    config: wireless
+    command: find_all
+    type: wifi-device
+    option: ssid
+  register: lab_wireless_device_ssid
+  changed_when: false
+
+- name: Check no device section carries an ssid
+  ansible.builtin.assert:
+    that:
+      - lab_wireless_device_ssid.result_list | length == 0
+    fail_msg: >-
+      ssid found on wifi-device section(s)
+      {{ lab_wireless_device_ssid.result_list | join(', ') }}. ssid is a
+      wifi-iface property; on a wifi-device it sits where wifi-scripts never
+      reads it.
+    quiet: true
+
+# Pair each value the role was given with the section that owns it, derived
+# from the same list the role reads, so the check cannot drift into agreeing
+# with a copy of itself.
+- name: Pair every value the role was given with the section that owns it
+  ansible.builtin.set_fact:
+    lab_wireless_reads: >-
+      {{ lab_wireless_reads | default([]) + [
+           {'section': radio.iface, 'option': 'ssid', 'expect': radio.ssid},
+           {'section': radio.iface, 'option': 'mode', 'expect': radio.mode},
+           {'section': radio.device, 'option': 'country', 'expect': radio.country},
+           {'section': radio.device, 'option': 'channel', 'expect': radio.channel},
+         ]
+         + ([{'section': radio.device, 'option': 'disabled',
+              'expect': radio.disabled | ternary('1', '0')}]
+            if radio.disabled is defined else []) }}
+  loop: "{{ lab_wireless_desired }}"
+  loop_control:
+    loop_var: radio
+    label: "{{ radio.device }} / {{ radio.iface }}"
+
+- name: Read every value the role was given, on the section that owns it
+  community.openwrt.uci:
+    config: wireless
+    section: "{{ item.section }}"
+    option: "{{ item.option }}"
+  register: lab_wireless_value_reads
+  loop: "{{ lab_wireless_reads }}"
+  loop_control:
+    label: "{{ item.section }}.{{ item.option }}"
+  changed_when: false
+
+- name: Check each value landed on the section that owns it
+  ansible.builtin.assert:
+    that:
+      - read.result == read.item.expect
+    fail_msg: >-
+      {{ read.item.section }}.{{ read.item.option }} is '{{ read.result }}',
+      expected '{{ read.item.expect }}'.
+    quiet: true
+  loop: "{{ lab_wireless_value_reads.results }}"
+  loop_control:
+    loop_var: read
+    label: "{{ read.item.section }}.{{ read.item.option }}"
+
+# The security settings, the attachment, and the link the role verifies
+# instead of rewriting. None of them is in the radio list, so any change here
+# is a change the role was never asked to make.
+- name: Read every option of each managed interface the role must not touch
+  community.openwrt.uci:
+    config: wireless
+    section: "{{ item.section }}"
+    option: "{{ item.option }}"
+  register: lab_wireless_iface_preserved
+  loop:
+    - { section: guestnet, option: device }
+    - { section: guestnet, option: network }
+    - { section: guestnet, option: encryption }
+    - { section: uplink_ap, option: device }
+    - { section: uplink_ap, option: network }
+    - { section: uplink_ap, option: encryption }
+  loop_control:
+    label: "{{ item.section }}.{{ item.option }}"
+  changed_when: false
+
+- name: Check the role preserved every managed interface option it was not given
+  ansible.builtin.assert:
+    that:
+      - >-
+        read.result ==
+        lab_wireless_iface_seed[read.item.section][read.item.option]
+    fail_msg: >-
+      {{ read.item.section }}.{{ read.item.option }} is '{{ read.result }}',
+      expected '{{ lab_wireless_iface_seed[read.item.section][read.item.option] }}'.
+    quiet: true
+  loop: "{{ lab_wireless_iface_preserved.results }}"
+  loop_control:
+    loop_var: read
+    label: "{{ read.item.section }}.{{ read.item.option }}"
+
+- name: Read every option of each managed device the role must not touch
+  community.openwrt.uci:
+    config: wireless
+    section: "{{ item.section }}"
+    option: "{{ item.option }}"
+  register: lab_wireless_device_preserved
+  loop:
+    - { section: radio0, option: type }
+    - { section: radio0, option: path }
+    - { section: radio1, option: type }
+    - { section: radio1, option: path }
+    # radio1 is seeded disabled and the role is never asked about it.
+    - { section: radio1, option: disabled }
+  loop_control:
+    label: "{{ item.section }}.{{ item.option }}"
+  changed_when: false
+
+- name: Check the role preserved every managed device option it was not given
+  ansible.builtin.assert:
+    that:
+      - >-
+        read.result ==
+        lab_wireless_device_seed[read.item.section][read.item.option]
+    fail_msg: >-
+      {{ read.item.section }}.{{ read.item.option }} is '{{ read.result }}',
+      expected '{{ lab_wireless_device_seed[read.item.section][read.item.option] }}'.
+      The role was not asked about this option.
+    quiet: true
+  loop: "{{ lab_wireless_device_preserved.results }}"
+  loop_control:
+    loop_var: read
+    label: "{{ read.item.section }}.{{ read.item.option }}"
+
+# The key is a credential on a real router. The read is suppressed so the run
+# log never carries it; the value compared here is a synthetic placeholder.
+- name: Read the key of each managed interface
+  community.openwrt.uci:
+    config: wireless
+    section: "{{ item }}"
+    option: key
+  register: lab_wireless_key_reads
+  loop: "{{ lab_wireless_ifaces }}"
+  loop_control:
+    label: "{{ item }}"
+  changed_when: false
+  no_log: true
+
+- name: Check the role preserved every key it was never given
+  ansible.builtin.assert:
+    that:
+      - >-
+        read.result ==
+        lab_wireless_iface_key_seed[read.item]
+    fail_msg: "{{ read.item }} no longer carries the key it was seeded with."
+    quiet: true
+  loop: "{{ lab_wireless_key_reads.results }}"
+  loop_control:
+    loop_var: read
+    label: "{{ read.item }}"
+
+# The unmanaged interface is the control: a role that assumed a fixed number
+# of radios, or that replaced a section instead of setting options in it,
+# shows up here.
+- name: Read every option of the unmanaged interface
+  community.openwrt.uci:
+    config: wireless
+    section: "{{ lab_wireless_unmanaged }}"
+    option: "{{ item }}"
+  register: lab_wireless_unmanaged_reads
+  loop: "{{ lab_wireless_unmanaged_seed | list }}"
+  changed_when: false
+
+- name: Check the unmanaged interface kept every option it was seeded with
+  ansible.builtin.assert:
+    that:
+      - read.result == lab_wireless_unmanaged_seed[read.item]
+    fail_msg: >-
+      {{ lab_wireless_unmanaged }}.{{ read.item }} is '{{ read.result }}',
+      expected '{{ lab_wireless_unmanaged_seed[read.item] }}'.
+    quiet: true
+  loop: "{{ lab_wireless_unmanaged_reads.results }}"
+  loop_control:
+    loop_var: read
+    label: "{{ read.item }}"
+
+# ---- radios the role cannot verify ---------------------------------------
+#
+# An entry the role cannot verify is skipped, not fatal: the run continues,
+# reports what it skipped, and leaves both sections of the skipped pair alone
+# while the valid pairs still converge. Each case disturbs the fixture, runs
+# the role, and puts the fixture back whatever happened.
+- name: Skip a radio the role cannot verify without touching a valid one
+  block:
+    - name: Add the devices the skip cases name
+      community.openwrt.uci:
+        config: wireless
+        command: add
+        type: wifi-device
+        name: "{{ item }}"
+      loop: "{{ lab_wireless_skip_devices }}"
+      loop_control:
+        label: "{{ item }}"
+
+    - name: Seed the options those devices carry
+      community.openwrt.uci:
+        config: wireless
+        section: "{{ item }}"
+        value: "{{ lab_wireless_skip_device_seed }}"
+      loop: "{{ lab_wireless_skip_devices }}"
+      loop_control:
+        label: "{{ item }}"
+
+    - name: Add the interfaces the skip cases name
+      community.openwrt.uci:
+        config: wireless
+        command: add
+        type: wifi-iface
+        name: "{{ item }}"
+      loop: "{{ lab_wireless_skip_sections }}"
+      loop_control:
+        label: "{{ item }}"
+
+    # One shape per way the link can be wrong. lab_nolink, lab_orphan and
+    # lab_wild are given a network and no device at all, which is the
+    # missing-link case.
+    - name: Link lab_mislinked to a radio it was not declared against
+      community.openwrt.uci:
+        config: wireless
+        section: lab_mislinked
+        option: device
+        value: radio1
+
+    # Two devices on one interface is the MLO shape. The second write is
+    # add_list, so it extends the option instead of replacing the first value.
+    - name: Link lab_mlo to a first device
+      community.openwrt.uci:
+        config: wireless
+        section: lab_mlo
+        option: device
+        value: radio6
+
+    - name: Link lab_mlo to a second device
+      community.openwrt.uci:
+        config: wireless
+        section: lab_mlo
+        command: add_list
+        option: device
+        value: radio1
+
+    - name: Give the unlinked interfaces a network and no device
+      community.openwrt.uci:
+        config: wireless
+        section: "{{ item.section }}"
+        option: network
+        value: "{{ item.network }}"
+      loop:
+        - { section: lab_nolink, network: lab_nolink }
+        - { section: lab_orphan, network: lab_orphan }
+        - { section: lab_wild, network: lab_wild }
+      loop_control:
+        label: "{{ item.section }}"
+
+    - name: Commit the disturbed fixture
+      community.openwrt.uci:
+        config: wireless
+        command: commit
+
+    # Snapshot only once the disturbance is committed, so the comparison
+    # below measures the role's run and nothing else.
+    - name: Read the sections that must stay untouched, before the run
+      community.openwrt.uci:
+        config: wireless
+        section: "{{ item.section }}"
+        option: "{{ item.option }}"
+      register: lab_wireless_skip_before
+      loop:
+        - { section: radio9, option: channel }
+        - { section: radio9, option: country }
+        - { section: radio7, option: channel }
+        - { section: lab_mislinked, option: device }
+        - { section: lab_mlo, option: device }
+        - { section: lab_nolink, option: network }
+        - { section: lab_orphan, option: network }
+        - { section: lab_wild, option: network }
+      loop_control:
+        label: "{{ item.section }}.{{ item.option }}"
+      changed_when: false
+
+    - name: Count the interfaces that carry a device link, before the run
+      community.openwrt.uci:
+        config: wireless
+        command: find_all
+        type: wifi-iface
+        option: device
+      register: lab_wireless_skip_links_before
+      changed_when: false
+
+
+    # The valid pair moves to a new channel, so a run that skipped everything
+    # and converged nothing cannot pass by doing nothing. Each operand is
+    # forced to a list: a play variable concatenates as a lazy template and
+    # two of those cannot be added.
+    - name: Describe the entries the skipping run is given
+      ansible.builtin.set_fact:
+        lab_wireless_skip_radios: >-
+          {{ [lab_wireless_desired[0]
+              | combine({'channel': lab_wireless_skip_valid_channel})]
+          + (lab_wireless_desired[1:] | list) + (lab_wireless_skip_entries | list) }}
+
+    - name: Converge the role against the disturbed fixture
+      ansible.builtin.include_role:
+        name: openwrt_wireless
+      vars:
+        openwrt_wireless_apply: false
+        openwrt_wireless_radios: "{{ lab_wireless_skip_radios }}"
+
+    - name: Check the role reported every skip with its reason
+      ansible.builtin.assert:
+        that:
+          - >-
+            (openwrt_wireless_skipped
+             | selectattr('device', 'equalto', entry.device)
+             | selectattr('iface', 'equalto', entry.iface)
+             | list | first | default({'reason': ''})).reason == entry.reason
+        fail_msg: >-
+          The role did not report skipping {{ entry.device }} /
+          {{ entry.iface }} with '{{ entry.reason }}'. It reported:
+          {{ openwrt_wireless_skipped }}.
+        quiet: true
+      loop: "{{ lab_wireless_skip_entries }}"
+      loop_control:
+        loop_var: entry
+        label: "{{ entry.device }} / {{ entry.iface }}"
+
+    - name: Check the role skipped nothing else
+      ansible.builtin.assert:
+        that:
+          - openwrt_wireless_skipped | length == lab_wireless_skip_entries | length
+        fail_msg: >-
+          The role skipped {{ openwrt_wireless_skipped | length }} entries,
+          expected {{ lab_wireless_skip_entries | length }}.
+        quiet: true
+
+    - name: Read the sections that must stay untouched, after the run
+      community.openwrt.uci:
+        config: wireless
+        section: "{{ item.section }}"
+        option: "{{ item.option }}"
+      register: lab_wireless_skip_after
+      loop:
+        - { section: radio9, option: channel }
+        - { section: radio9, option: country }
+        - { section: radio7, option: channel }
+        - { section: lab_mislinked, option: device }
+        - { section: lab_mlo, option: device }
+        - { section: lab_nolink, option: network }
+        - { section: lab_orphan, option: network }
+        - { section: lab_wild, option: network }
+      loop_control:
+        label: "{{ item.section }}.{{ item.option }}"
+      changed_when: false
+
+    - name: Check the skipped pairs were left untouched
+      ansible.builtin.assert:
+        that:
+          - after.result == before.result
+        fail_msg: >-
+          {{ after.item.section }}.{{ after.item.option }} changed from
+          '{{ before.result }}' to '{{ after.result }}' during a run that was
+          supposed to skip it.
+        quiet: true
+      loop: "{{ lab_wireless_skip_after.results }}"
+      loop_control:
+        loop_var: after
+        index_var: skip_index
+      vars:
+        before: "{{ lab_wireless_skip_before.results[skip_index] }}"
+
+    - name: Count the interfaces that carry a device link, after the run
+      community.openwrt.uci:
+        config: wireless
+        command: find_all
+        type: wifi-iface
+        option: device
+      register: lab_wireless_skip_links_after
+      changed_when: false
+
+    - name: Check the skipped run added no device link anywhere
+      ansible.builtin.assert:
+        that:
+          - >-
+            lab_wireless_skip_links_after.result_list | length ==
+            lab_wireless_skip_links_before.result_list | length
+        fail_msg: >-
+          Interfaces carrying a device link went from
+          {{ lab_wireless_skip_links_before.result_list | length }} to
+          {{ lab_wireless_skip_links_after.result_list | length }}.
+        quiet: true
+
+    - name: Check the valid pair still converged during the skipping run
+      community.openwrt.uci:
+        config: wireless
+        section: radio0
+        option: channel
+      register: lab_wireless_skip_valid
+      changed_when: false
+
+    - name: Check the valid pair reached the channel it was given
+      ansible.builtin.assert:
+        that:
+          - lab_wireless_skip_valid.result == lab_wireless_skip_valid_channel
+        fail_msg: >-
+          radio0.channel is '{{ lab_wireless_skip_valid.result }}', expected
+          '{{ lab_wireless_skip_valid_channel }}'. A skipped pair must not
+          stop the valid ones converging.
+        quiet: true
+  always:
+    - name: Restore the fixture
+      community.openwrt.copy:
+        src: "{{ lab_wireless_fixture }}"
+        dest: "{{ lab_wireless_config }}"
+        mode: '0644'
+
+    # Restoring the file is not enough. The guest keeps pending UCI changes in
+    # /tmp/.uci/wireless, a UCI read merges them over the file, and a later
+    # commit would write them back over the restored fixture. Discard them so
+    # the next read sees the file. Measured: without this, a read of a value
+    # the role wrote before the restore still returned the role's value.
+    - name: Discard the UCI changes the restore left pending
+      community.openwrt.uci:
+        config: wireless
+        command: revert
+
+# One radio is a supported invocation: a single-radio board is the common
+# case, and the second radio has to survive a run that never mentions it.
+- name: Converge a single radio and leave the other alone
+  block:
+    - name: Read the unmentioned radio before the single-radio run
+      community.openwrt.uci:
+        config: wireless
+        section: "{{ item.section }}"
+        option: "{{ item.option }}"
+      register: lab_wireless_single_before
+      loop:
+        - { section: radio0, option: channel }
+        - { section: radio0, option: country }
+        - { section: radio0, option: disabled }
+        - { section: guestnet, option: ssid }
+        - { section: guestnet, option: mode }
+      loop_control:
+        label: "{{ item.section }}.{{ item.option }}"
+      changed_when: false
+
+    - name: Run the role for one radio only
+      ansible.builtin.include_role:
+        name: openwrt_wireless
+      vars:
+        openwrt_wireless_apply: false
+        openwrt_wireless_radios:
+          - device: radio1
+            iface: uplink_ap
+            country: FR
+            channel: '36'
+            ssid: lab-desired-uplink
+            mode: ap
+
+    - name: Check the role skipped nothing for a well-formed single radio
+      ansible.builtin.assert:
+        that:
+          - openwrt_wireless_skipped | length == 0
+        fail_msg: "The role skipped {{ openwrt_wireless_skipped }}."
+        quiet: true
+
+    - name: Read the unmentioned radio after the single-radio run
+      community.openwrt.uci:
+        config: wireless
+        section: "{{ item.section }}"
+        option: "{{ item.option }}"
+      register: lab_wireless_single_after
+      loop:
+        - { section: radio0, option: channel }
+        - { section: radio0, option: country }
+        - { section: radio0, option: disabled }
+        - { section: guestnet, option: ssid }
+        - { section: guestnet, option: mode }
+      loop_control:
+        label: "{{ item.section }}.{{ item.option }}"
+      changed_when: false
+
+    - name: Check the radio the run never mentioned was left alone
+      ansible.builtin.assert:
+        that:
+          - after.result == before.result
+        fail_msg: >-
+          {{ after.item.section }}.{{ after.item.option }} changed from
+          '{{ before.result }}' to '{{ after.result }}' during a run that
+          only named radio1.
+        quiet: true
+      loop: "{{ lab_wireless_single_after.results }}"
+      loop_control:
+        loop_var: after
+        index_var: single_index
+      vars:
+        before: "{{ lab_wireless_single_before.results[single_index] }}"
+  always:
+    - name: Restore the fixture
+      community.openwrt.copy:
+        src: "{{ lab_wireless_fixture }}"
+        dest: "{{ lab_wireless_config }}"
+        mode: '0644'
+
+    # Restoring the file is not enough. The guest keeps pending UCI changes in
+    # /tmp/.uci/wireless, a UCI read merges them over the file, and a later
+    # commit would write them back over the restored fixture. Discard them so
+    # the next read sees the file. Measured: without this, a read of a value
+    # the role wrote before the restore still returned the role's value.
+    - name: Discard the UCI changes the restore left pending
+      community.openwrt.uci:
+        config: wireless
+        command: revert
+
+# A restore that copies the fixture back is only a restore if the guest holds
+# it afterwards, and holding it is two things: the file carries the fixture,
+# and a read of it returns the fixture. Counting sections proves neither, and
+# a section count is unchanged by a stale channel or country.
+#
+# Both sides are trimmed: the file lookup drops the fixture's final newline,
+# so comparing the strings as they come would fail on that one character.
+- name: Read the guest wireless configuration after the restores
+  community.openwrt.slurp:
+    src: "{{ lab_wireless_config }}"
+  register: lab_wireless_restored
+  changed_when: false
+
+- name: Check the restores put the fixture back exactly
+  ansible.builtin.assert:
+    that:
+      - lab_wireless_restored.content | b64decode | trim
+        == lookup('ansible.builtin.file', lab_wireless_fixture) | trim
+    fail_msg: "{{ lab_wireless_config }} does not hold the fixture after the restores."
+    quiet: true
+
+- name: Read one restored option back through UCI
+  community.openwrt.uci:
+    config: wireless
+    section: radio0
+    option: channel
+  register: lab_wireless_restore_read
+  changed_when: false
+
+- name: Read the pending UCI state the guest still holds
+  community.openwrt.command:
+    cmd: sh -c 'cat /tmp/.uci/wireless 2>/dev/null; echo ---; uci changes wireless 2>/dev/null'
+  register: lab_wireless_restore_pending
+  changed_when: false
+
+- name: Check a UCI read sees the restored fixture
+  ansible.builtin.assert:
+    that:
+      - lab_wireless_restore_read.result == lab_wireless_fixture_channel
+    fail_msg: >-
+      A read of radio0.channel returned '{{ lab_wireless_restore_read.result }}'
+      after the restore, expected '{{ lab_wireless_fixture_channel }}'. The
+      same file read as text holds
+      '{{ lab_wireless_restored.content | b64decode | regex_search('channel .*') }}'.
+      Pending UCI state: {{ lab_wireless_restore_pending.stdout | trim }}.
+    quiet: true
+
+- name: Check the guest holds the fixture after the wireless restores
+  community.openwrt.uci:
+    config: wireless
+    command: find_all
+    type: wifi-iface
+  register: lab_wireless_ifaces_restored
+  changed_when: false
+
+- name: Check the guest holds the seeded interfaces again
+  ansible.builtin.assert:
+    that:
+      - lab_wireless_ifaces_restored.result_list | length
+        == lab_wireless_fixture_ifaces | int
+    fail_msg: >-
+      The guest holds {{ lab_wireless_ifaces_restored.result_list | length }}
+      interfaces after the restores, expected
+      {{ lab_wireless_fixture_ifaces }}.
+    quiet: true

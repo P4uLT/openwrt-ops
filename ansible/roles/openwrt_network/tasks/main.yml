@@ -54,6 +54,44 @@
     loop_var: setting
     label: "{{ setting.name }}"
 
+# wan6 and globals are written only when their input is not empty, so only
+# those writes need a section the configuration already carries.
+- name: Describe the sections this run writes to
+  ansible.builtin.set_fact:
+    openwrt_network_sections: >-
+      {{ ['lan', 'wan']
+      + (['wan6'] if openwrt_network_wan6_protocol | string | length > 0 else [])
+      + (['globals'] if openwrt_network_globals_ula_prefix | string | length > 0 else []) }}
+
+# UCI answers a section it cannot read with an empty result. Read every
+# managed section before the first write, and let the read report the missing
+# section here: the module's own error would not name the section.
+- name: Read each managed section
+  community.openwrt.uci:
+    config: network
+    command: get
+    section: "{{ item }}"
+  register: openwrt_network_section_reads
+  loop: "{{ openwrt_network_sections }}"
+  loop_control:
+    label: "{{ item }}"
+  failed_when: false
+  changed_when: false
+
+- name: Refuse a managed section the configuration does not carry
+  ansible.builtin.assert:
+    that:
+      - section_read.result | default('') | length > 0
+    fail_msg: >-
+      The network configuration carries no '{{ section_read.item }}' section,
+      so the role has nothing to write there. It refuses instead of creating a
+      skeleton section or reporting a module error.
+    quiet: true
+  loop: "{{ openwrt_network_section_reads.results }}"
+  loop_control:
+    loop_var: section_read
+    label: "{{ section_read.item }}"
+
 - name: Set LAN IP address
   community.openwrt.uci:
     config: network

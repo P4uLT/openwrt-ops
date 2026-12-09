@@ -7,7 +7,7 @@
   ansible.builtin.include_tasks: tasks/verify/wireless_restore.yml
 
 - name: Check nothing is pending before the list-link run disturbs the fixture
-  ansible.builtin.include_tasks: tasks/verify/wireless_delta_guard.yml
+  ansible.builtin.include_tasks: tasks/verify/wireless_pending.yml
   vars:
     lab_delta_guard_what: the list-link run disturbs the fixture
 

@@ -347,7 +347,7 @@
 # The second refusal is environmental rather than about the entry: the role
 # promises to activate what it writes, and this guest carries no /sbin/wifi.
 - name: Refuse to apply where the router carries no /sbin/wifi
-  ansible.builtin.include_tasks: tasks/verify/wireless_preflight.yml
+  ansible.builtin.include_tasks: tasks/verify/wireless_apply.yml
 
 - name: Prove the three country intentions are kept apart
   ansible.builtin.include_tasks: tasks/verify/wireless_country.yml

@@ -6,7 +6,7 @@
   ansible.builtin.include_tasks: tasks/verify/wireless_restore.yml
 
 - name: Check nothing is pending before the single-radio run disturbs
-  ansible.builtin.include_tasks: tasks/verify/wireless_delta_guard.yml
+  ansible.builtin.include_tasks: tasks/verify/wireless_pending.yml
   vars:
     lab_delta_guard_what: the single-radio run
 
@@ -65,7 +65,7 @@
 - name: Converge an empty radio list and touch nothing
   block:
     - name: Check nothing is pending before the empty run disturbs the fixture
-      ansible.builtin.include_tasks: tasks/verify/wireless_delta_guard.yml
+      ansible.builtin.include_tasks: tasks/verify/wireless_pending.yml
       vars:
         lab_delta_guard_what: the empty-radio-list run
 

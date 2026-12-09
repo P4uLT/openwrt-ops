@@ -2,7 +2,7 @@
 # Omitted country preserves the value, a code sets it, and an empty string
 # removes it. Check stored UCI values, not the active regulatory domain.
 - name: Check nothing is pending before the country run disturbs the fixture
-  ansible.builtin.include_tasks: tasks/verify/wireless_delta_guard.yml
+  ansible.builtin.include_tasks: tasks/verify/wireless_pending.yml
   vars:
     lab_delta_guard_what: the country run disturbs the fixture
 

@@ -120,12 +120,30 @@
 # module, and this guest has no Python for one to run on.
 #
 # The show dumps every section of the package, keys included, so its output is
-# suppressed. Only its exit status is used.
-- name: Check the wireless configuration can be loaded
+# suppressed and only its exit status is read. The failure is then raised by a
+# separate task, for two reasons. A refused run has to say which check refused,
+# and a bare "non-zero return code" cannot. And the message has to name the
+# cause without carrying any of the configuration, which it does by reading only
+# the exit status. no_log suppresses this task's own output; it does not reach
+# the task that follows, so the refusal is legible.
+- name: Check whether the wireless configuration can be loaded
   community.openwrt.command:
     cmd: uci -q show wireless
+  register: openwrt_wireless_load
+  failed_when: false
   no_log: true
   changed_when: false
+  when: openwrt_wireless_radios | length > 0
+
+- name: Refuse a wireless configuration UCI cannot load
+  ansible.builtin.assert:
+    that:
+      - openwrt_wireless_load.rc | default(0) == 0
+    fail_msg: >-
+      UCI cannot load the wireless configuration, so every lookup below would
+      match nothing and report a radio the role cannot verify. The role refuses
+      instead. The configuration itself is not reported: it carries keys.
+    quiet: true
   when: openwrt_wireless_radios | length > 0
 
 - name: Resolve each declared device by the name its section carries
@@ -158,6 +176,13 @@
 # matching an option with no value to compare against asks only whether the
 # section has it, so an interface with no link is a match that never happens
 # rather than a read that fails.
+#
+# This is the only lookup that does not loop over the radio list, so it is the
+# one that would still reach the guest when there is nothing to declare. The
+# other three take their work from the list and run zero iterations on an
+# empty one. The guard makes an empty list mean no UCI call at all, the same as
+# the load check above. Nothing downstream reads this result except inside a
+# loop over that same list, so leaving it unset on an empty list is safe.
 - name: Find the interfaces that carry a device option
   community.openwrt.uci:
     config: wireless
@@ -166,6 +191,7 @@
     option: device
   register: openwrt_wireless_link_carriers
   changed_when: false
+  when: openwrt_wireless_radios | length > 0
 
 # Which interfaces link to exactly the declared device. UCI compares the
 # option's value as a list against the declared device wrapped in one, so a

@@ -2,8 +2,14 @@
 # A radio is two sections: a wifi-device owning country and channel, and a
 # wifi-iface owning ssid and mode. Every skip case names a pair the role
 # cannot verify, so none of those five options may appear in what the run
-# changed. One delta read replaces the per-option snapshots this used to take
-# before and after the run.
+# changed.
+#
+# The block puts the fixture back before it disturbs anything, so the run is
+# measured against a known baseline and the expected delta can be written down
+# exactly instead of inferred from whatever an earlier phase committed.
+
+- name: Put the fixture back before the skip run measures anything
+  ansible.builtin.include_tasks: tasks/wireless_restore.yml
 
 - name: Check nothing is pending before the skip run disturbs the fixture
   ansible.builtin.include_tasks: tasks/wireless_delta_guard.yml
@@ -131,113 +137,36 @@
           expected {{ lab_wireless_skip_entries | length }}.
         quiet: true
 
-    # The delta carries values, so the read is suppressed and only the derived
-    # names are asserted on.
-    - name: Read what the skipping run left pending
-      community.openwrt.command:
-        cmd: uci changes wireless
-      register: lab_wireless_skip_delta_raw
-      no_log: true
-      changed_when: false
+    # Fingerprint the committed file before the run, so the comparison after it
+    # can show that a staging run left the file alone.
+    - name: Fingerprint the committed configuration before the skipping run
+      ansible.builtin.include_tasks: tasks/wireless_file_snapshot.yml
+      vars:
+        lab_snapshot_slot: before
 
-    # regex_findall rather than a split: a block scalar keeps a backslash-n as
-    # two characters and Jinja does not unescape it, so splitting on a newline
-    # written that way silently matches nothing and returns the whole output as
-    # one line. Measured, not assumed.
-    - name: Keep the section and option each pending change named
-      ansible.builtin.set_fact:
-        lab_wireless_skip_delta: >-
-          {{ lab_wireless_skip_delta_raw.stdout
-          | regex_findall('wireless[.]([^.=]+)[.]([^=]+)=')
-          | map('join', '.') | list }}
-      no_log: true
+    - name: Fingerprint the committed configuration after the skipping run
+      ansible.builtin.include_tasks: tasks/wireless_file_snapshot.yml
+      vars:
+        lab_snapshot_slot: after
 
-    - name: List the options a skipped pair must not have gained
-      ansible.builtin.set_fact:
-        lab_wireless_skip_forbidden: >-
-          {{ (lab_wireless_skip_forbidden | default([])) + [
-               entry.device ~ '.country', entry.device ~ '.channel',
-               entry.device ~ '.disabled', entry.iface ~ '.ssid',
-               entry.iface ~ '.mode'] }}
-      loop: "{{ lab_wireless_skip_entries }}"
-      loop_control:
-        loop_var: entry
-        label: "{{ entry.device }} / {{ entry.iface }}"
+    # The eight lines below are the whole of what this run may change, written
+    # down from the fixture rather than inferred. guestnet.mode is absent
+    # because the fixture already holds ap, and no skip entry contributes
+    # anything because none of them names a section the role can verify.
+    - name: Prove exactly what the skipping run changed
+      ansible.builtin.include_tasks: tasks/wireless_delta.yml
+      vars:
+        lab_delta_what: the skipping run
+        lab_delta_expected:
+          - "wireless.guestnet.ssid='lab-desired-guestnet'"
+          - "wireless.radio0.channel='11'"
+          - "wireless.radio0.country='FR'"
+          - "wireless.radio0.disabled='0'"
+          - "wireless.uplink_ap.ssid='lab-desired-uplink'"
+          - "wireless.uplink_ap.mode='ap'"
+          - "wireless.radio1.channel='48'"
+          - "wireless.radio1.country='FR'"
 
-    - name: Check the skipping run wrote nothing to a section it skipped
-      ansible.builtin.assert:
-        that:
-          - >-
-            lab_wireless_skip_delta
-            | intersect(lab_wireless_skip_forbidden) | length == 0
-        fail_msg: >-
-          The skipping run changed
-          {{ lab_wireless_skip_delta | intersect(lab_wireless_skip_forbidden)
-          | join(', ') }}, which belongs to a pair it was meant to skip.
-        quiet: true
-
-    # Which section.option pairs the role is allowed to write at all. Built
-    # from the desired list rather than hardcoded, so it moves with the
-    # contract instead of drifting away from it.
-    - name: List every option the role may write on a verifiable section
-      ansible.builtin.set_fact:
-        lab_wireless_skip_allowed: >-
-          {{ (lab_wireless_skip_allowed | default([])) + [
-               radio.iface ~ '.ssid', radio.iface ~ '.mode',
-               radio.device ~ '.country', radio.device ~ '.channel',
-               radio.device ~ '.disabled'] }}
-      loop: "{{ lab_wireless_desired }}"
-      loop_control:
-        loop_var: radio
-        label: "{{ radio.device }} / {{ radio.iface }}"
-
-    # Not an equality against the two verifiable pairs. This block runs against
-    # whatever the previous phase committed, so an option that already held its
-    # desired value leaves no pending change and its section never appears in
-    # the delta. Requiring both pairs to appear would fail on a run that did
-    # exactly the right thing. What has to hold is that every option written is
-    # one the role owns, that the run was not a no-op, and that the valid pair
-    # moved: the channel check below is what stops a run that converged nothing
-    # from passing.
-    - name: Check the skipping run wrote only options the role owns
-      ansible.builtin.assert:
-        that:
-          - lab_wireless_skip_delta | length > 0
-          - >-
-            lab_wireless_skip_delta
-            | difference(lab_wireless_skip_allowed) | length == 0
-        fail_msg: >-
-          The skipping run wrote
-          {{ lab_wireless_skip_delta | difference(lab_wireless_skip_allowed)
-          | join(', ') }}, which is not an option the role writes on a
-          verifiable section.
-        quiet: true
-
-    # The link is the one option the role must never write, so it is named
-    # here rather than left to the section list above.
-    - name: Check the skipping run never wrote a device link
-      ansible.builtin.assert:
-        that:
-          - >-
-            lab_wireless_skip_delta_raw.stdout
-            | regex_findall('wireless[.][^.]+[.]device=') | length == 0
-        fail_msg: >-
-          The skipping run wrote a device link:
-          {{ lab_wireless_skip_delta_raw.stdout
-          | regex_findall('wireless[.][^.]+[.]device=.*') }}.
-        quiet: true
-
-    - name: Check the valid pair reached the channel it was given
-      ansible.builtin.assert:
-        that:
-          - ("wireless.radio0.channel='" ~ lab_wireless_skip_valid_channel ~ "'")
-            in lab_wireless_skip_delta_raw.stdout
-        fail_msg: >-
-          The skipping run did not move radio0.channel to
-          '{{ lab_wireless_skip_valid_channel }}'. A skipped pair must not
-          stop the valid ones converging.
-        quiet: true
-  # Both halves live in one file so a block cannot remember half of it.
   always:
     - name: Restore the fixture and drop what it left pending
       ansible.builtin.include_tasks: tasks/wireless_restore.yml

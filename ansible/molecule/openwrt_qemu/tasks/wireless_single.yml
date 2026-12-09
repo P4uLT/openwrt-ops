@@ -1,17 +1,27 @@
 ---
+# One radio is a supported invocation: a single-radio board is the common case,
+# and the second radio has to survive a run that never mentions it.
+#
+# The fixture goes back first so the expected delta can be written down from it
+# rather than inferred from an earlier phase, and the delta is compared line for
+# line: the target's four changes and nothing else, so the target moved and the
+# other radio did not.
+
+- name: Put the fixture back before the single-radio run measures anything
+  ansible.builtin.include_tasks: tasks/wireless_restore.yml
+
 - name: Check nothing is pending before the single-radio run disturbs
-  # The single-radio run disturbs nothing, but its delta has to measure
-  # that run alone.
   ansible.builtin.include_tasks: tasks/wireless_delta_guard.yml
   vars:
-    lab_delta_guard_what: single-radio run
+    lab_delta_guard_what: the single-radio run
 
-# One radio is a supported invocation: a single-radio board is the common
-# case, and the second radio has to survive a run that never mentions it. The
-# delta proves both halves at once: the sections it changed are exactly the
-# target's two, so the target moved and the other did not.
 - name: Converge a single radio and leave the other alone
   block:
+    - name: Fingerprint the committed configuration before the single-radio run
+      ansible.builtin.include_tasks: tasks/wireless_file_snapshot.yml
+      vars:
+        lab_snapshot_slot: before
+
     - name: Run the role for one radio only
       ansible.builtin.include_role:
         name: openwrt_wireless
@@ -32,41 +42,74 @@
         fail_msg: "The role skipped {{ openwrt_wireless_skipped }}."
         quiet: true
 
-    - name: Read what the single-radio run left pending
-      community.openwrt.command:
-        cmd: uci changes wireless
-      register: lab_wireless_single_delta_raw
-      no_log: true
-      changed_when: false
+    - name: Fingerprint the committed configuration after the single-radio run
+      ansible.builtin.include_tasks: tasks/wireless_file_snapshot.yml
+      vars:
+        lab_snapshot_slot: after
 
-    # Two facts from one read. The section each change belongs to, and the
-    # section.option pair itself. The section list is built by cutting at the
-    # first dot rather than by keeping a capture group, so nothing here depends
-    # on a backreference surviving templating.
-    - name: Keep the section and option the single-radio run changed
-      ansible.builtin.set_fact:
-        lab_wireless_single_delta: >-
-          {{ lab_wireless_single_delta_raw.stdout
-          | regex_findall('wireless[.]([^.=]+)[.]([^=]+)=')
-          | map('join', '.') | list }}
-        lab_wireless_single_sections: >-
-          {{ lab_wireless_single_delta_raw.stdout
-          | regex_findall('wireless[.]([^.=]+)[.]') | unique | list | sort }}
-      no_log: true
+    # The fixture seeds radio1 with country DE and channel 44, and uplink_ap
+    # with ssid lab-seeded-uplink and mode mesh, so all four differ from what
+    # this entry declares and all four must appear. Nothing on radio0 or
+    # guestnet may appear at all.
+    - name: Prove exactly what the single-radio run changed
+      ansible.builtin.include_tasks: tasks/wireless_delta.yml
+      vars:
+        lab_delta_what: the single-radio run
+        lab_delta_expected:
+          - "wireless.radio1.country='FR'"
+          - "wireless.radio1.channel='36'"
+          - "wireless.uplink_ap.ssid='lab-desired-uplink'"
+          - "wireless.uplink_ap.mode='ap'"
+  # Both halves live in one file so a block cannot remember half of it.
+  always:
+    - name: Restore the fixture and drop what it left pending
+      ansible.builtin.include_tasks: tasks/wireless_restore.yml
 
-    - name: Check the single-radio run changed exactly the target's sections
+# An empty list is a supported invocation, not an error: a board with no radio
+# to manage has nothing to declare. The role reads the configuration to verify
+# what it was given, and with nothing given it has nothing to verify, so it
+# must not read the configuration at all. Every task that reads it is guarded
+# on a non-empty list; the run log shows those tasks as skipping.
+- name: Converge an empty radio list and touch nothing
+  block:
+    - name: Check nothing is pending before the empty run disturbs the fixture
+      ansible.builtin.include_tasks: tasks/wireless_delta_guard.yml
+      vars:
+        lab_delta_guard_what: the empty-radio-list run
+
+    - name: Fingerprint the committed configuration before the empty run
+      ansible.builtin.include_tasks: tasks/wireless_file_snapshot.yml
+      vars:
+        lab_snapshot_slot: before
+
+    - name: Converge the role against an empty list
+      ansible.builtin.include_role:
+        name: openwrt_wireless
+      vars:
+        openwrt_wireless_apply: false
+        openwrt_wireless_radios: []
+
+    - name: Check an empty list decided nothing
       ansible.builtin.assert:
         that:
-          - lab_wireless_single_sections == ['radio1', 'uplink_ap']
+          - openwrt_wireless_skipped | length == 0
+          - openwrt_wireless_writes | length == 0
         fail_msg: >-
-          The single-radio run changed the sections
-          {{ lab_wireless_single_sections }}, which are not only radio1 and
-          uplink_ap. A run that named one radio must change that radio's
-          sections and no other. It changed
-          {{ lab_wireless_single_delta | unique | sort }}.
+          An empty radio list produced {{ openwrt_wireless_skipped | length }}
+          skips and {{ openwrt_wireless_writes | length }} writes. There was
+          nothing to verify and nothing to write.
         quiet: true
-  # Both halves live in one file so a block cannot remember
-  # half of it.
-  always:
+
+    - name: Fingerprint the committed configuration after the empty run
+      ansible.builtin.include_tasks: tasks/wireless_file_snapshot.yml
+      vars:
+        lab_snapshot_slot: after
+
+    - name: Prove the empty run changed nothing
+      ansible.builtin.include_tasks: tasks/wireless_delta.yml
+      vars:
+        lab_delta_what: the empty-radio-list run
+        lab_delta_expected: []
+
     - name: Restore the fixture and drop what it left pending
       ansible.builtin.include_tasks: tasks/wireless_restore.yml

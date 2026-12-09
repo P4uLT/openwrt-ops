@@ -1,0 +1,107 @@
+---
+# A link can be written as a list even when it carries one device. wireless.uc
+# reads it with parse_array and supports MLO, so a role that rewrote the option
+# as a scalar would flatten a deliberate list on a guest that meant it as one.
+#
+# This seeds a well-formed interface whose link IS a single-element list,
+# converges the role against it, and checks the committed syntax survived: the
+# role reports the entry as verifiable and writes ssid and mode, and the link
+# stays a list.
+#
+# uci show cannot tell a one-element list from a scalar, both render as
+# device='radio0', so the committed file is what has to be read. The read is
+# suppressed because the file carries keys; the section under test carries none,
+# and what is asserted is a boolean.
+
+- name: Put the fixture back before the list-link run measures anything
+  ansible.builtin.include_tasks: tasks/wireless_restore.yml
+
+- name: Check nothing is pending before the list-link run disturbs the fixture
+  ansible.builtin.include_tasks: tasks/wireless_delta_guard.yml
+  vars:
+    lab_delta_guard_what: the list-link run disturbs the fixture
+
+- name: Converge an interface whose link is a single-element list
+  block:
+    - name: Add the interface the case names
+      community.openwrt.uci:
+        config: wireless
+        command: add
+        type: wifi-iface
+        name: lab_listlink
+
+    - name: Link it with add_list, so the option is a list
+      community.openwrt.uci:
+        config: wireless
+        section: lab_listlink
+        command: add_list
+        option: device
+        value: radio0
+
+    - name: Give the interface the rest of what makes it well formed
+      community.openwrt.uci:
+        config: wireless
+        section: lab_listlink
+        option: "{{ item.option }}"
+        value: "{{ item.value }}"
+      loop:
+        - { option: network, value: lab_listlink }
+        - { option: ssid, value: lab-seeded-listlink }
+        - { option: mode, value: ap }
+      loop_control:
+        label: "{{ item.option }}"
+
+    - name: Commit the seeded interface
+      community.openwrt.uci:
+        config: wireless
+        command: commit
+
+    - name: Converge the role against it
+      ansible.builtin.include_role:
+        name: openwrt_wireless
+      vars:
+        openwrt_wireless_apply: false
+        openwrt_wireless_radios:
+          - device: radio0
+            iface: lab_listlink
+            country: FR
+            channel: '6'
+            ssid: lab-desired-listlink
+            mode: ap
+
+    - name: Check the role verified the entry rather than skipping it
+      ansible.builtin.assert:
+        that:
+          - openwrt_wireless_skipped | length == 0
+        fail_msg: >-
+          The role skipped {{ openwrt_wireless_skipped }}. A single-element list
+          link names one device and must be verifiable, not skipped.
+        quiet: true
+
+    # Read the section the case seeded, and nothing else. The range ends at the
+    # next section header, so no other section's options can be pulled in, and
+    # this section carries no key: it has a device, a network, an ssid and a
+    # mode. That is what lets the assertion below print what it saw.
+    - name: Read the committed section for the interface the case seeded
+      community.openwrt.command:
+        cmd: >-
+          sed -n "/config wifi-iface 'lab_listlink'/,/config /p"
+          /etc/config/wireless
+      register: lab_listlink_section
+      changed_when: false
+
+    - name: Check the committed link is still a list
+      ansible.builtin.assert:
+        that:
+          - "'list device' in lab_listlink_section.stdout"
+          - "'option device' not in lab_listlink_section.stdout"
+        fail_msg: >-
+          The committed link for lab_listlink is no longer a single-element
+          list. The role reads the link and compares it; it does not rewrite it,
+          so a scalar here means it did. The section holds:
+          {{ lab_listlink_section.stdout }}
+        quiet: true
+  # Both halves live in one file so a block cannot remember half of it.
+  always:
+    - name: Restore the fixture and drop what it left pending
+      ansible.builtin.include_tasks: tasks/wireless_restore.yml

@@ -13,13 +13,21 @@
 
 - name: Preserve, set and remove the stored country
   block:
-    - name: Check the fixture stores a country on the first device
+    # The concrete value each device stores, read by name. Presence alone would
+    # not notice a country rewritten to a different code, which is the fault
+    # this check exists for.
+    - name: Read the country each device stores before the run
       community.openwrt.uci:
         config: wireless
-        command: find_all
-        type: wifi-device
+        command: get
+        section: "{{ item }}"
         option: country
       register: lab_wireless_country_before
+      loop:
+        - radio0
+        - radio1
+      loop_control:
+        label: "{{ item }}"
       changed_when: false
 
     - name: Converge an entry that declares no country
@@ -34,26 +42,35 @@
             ssid: lab-desired-guestnet
             mode: ap
 
-    - name: Check an entry with no country left the stored one alone
+    - name: Read the country each device stores after the run
       community.openwrt.uci:
         config: wireless
-        command: find_all
-        type: wifi-device
+        command: get
+        section: "{{ item }}"
         option: country
       register: lab_wireless_country_preserved
+      loop:
+        - radio0
+        - radio1
+      loop_control:
+        label: "{{ item }}"
       changed_when: false
 
-    - name: Check the stored country survived an entry that omitted it
+    - name: Check the stored country value survived an entry that omitted it
       ansible.builtin.assert:
         that:
           - >-
-            lab_wireless_country_preserved.result_list
-            == lab_wireless_country_before.result_list
+            lab_wireless_country_preserved.results
+            | map(attribute='result') | list
+            == lab_wireless_country_before.results
+            | map(attribute='result') | list
         fail_msg: >-
-          Devices carrying a country went from
-          {{ lab_wireless_country_before.result_list }} to
-          {{ lab_wireless_country_preserved.result_list }} during a run whose
-          entry declared no country.
+          The stored country went from
+          {{ lab_wireless_country_before.results
+          | map(attribute='result') | list }} to
+          {{ lab_wireless_country_preserved.results
+          | map(attribute='result') | list }} during a run whose entry declared
+          no country.
         quiet: true
 
     - name: Converge an entry that asks for the stored country to be removed
@@ -78,11 +95,26 @@
       register: lab_wireless_country_removed
       changed_when: false
 
+    - name: Read what the second device still stores
+      community.openwrt.uci:
+        config: wireless
+        command: get
+        section: radio1
+        option: country
+      register: lab_wireless_country_removed_value
+      changed_when: false
+
     - name: Check the stored country is gone and only there
       ansible.builtin.assert:
         that:
           - "'@wifi-device[0]' not in lab_wireless_country_removed.result_list"
           - "'@wifi-device[1]' in lab_wireless_country_removed.result_list"
+          # Presence would not notice the second device's country being
+          # rewritten while it kept carrying one, so the value is compared too.
+          # radio1 is the second device the loop read, so it is the last one.
+          - >-
+            lab_wireless_country_removed_value.result
+            == (lab_wireless_country_before.results | last).result
         fail_msg: >-
           After an empty country, devices carrying one are
           {{ lab_wireless_country_removed.result_list }}; expected the first

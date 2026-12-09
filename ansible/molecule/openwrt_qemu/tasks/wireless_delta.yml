@@ -1,0 +1,64 @@
+---
+# Prove exactly what one role run changed, from an empty baseline.
+#
+# The caller checks first that the guest holds no pending change, so every line
+# this read returns is a line the run under test produced. The comparison is on
+# complete change lines and is order-independent: an addition, a deletion, a
+# write to the wrong option, and a right option with a wrong value all fail. A
+# run whose writes were committed away leaves an empty delta and fails too,
+# which is what makes the baseline load-bearing rather than decorative.
+#
+# Parsing avoids split('\n'). A block scalar keeps a backslash-n as two
+# characters and Jinja does not unescape it, so splitting on a newline written
+# that way matches nothing and returns the whole output as a single line. An
+# inline multiline pattern reads the lines instead, and re interprets the
+# escapes in the pattern itself.
+#
+# The read and the derivation are suppressed because a change line carries a
+# value. The assertion reports names and counts, never values, so it can stay
+# legible. A fact derived under no_log is still readable outside it.
+- name: Read what is pending after {{ lab_delta_what }}
+  community.openwrt.command:
+    cmd: uci changes wireless
+  register: lab_delta_read
+  no_log: true
+  changed_when: false
+
+- name: Keep the complete change lines of {{ lab_delta_what }}
+  ansible.builtin.set_fact:
+    lab_delta_lines: >-
+      {{ lab_delta_read.stdout | regex_findall('(?m)^wireless\..*$') | list }}
+    lab_delta_names: >-
+      {{ lab_delta_read.stdout | regex_findall('wireless[.]([^.=]+)[.]([^=]+)=')
+      | map('join', '.') | list }}
+  no_log: true
+
+- name: Check the pending change set is exactly the expected one for {{ lab_delta_what }}
+  ansible.builtin.assert:
+    that:
+      - lab_delta_lines | sort == lab_delta_expected | sort
+    fail_msg: >-
+      {{ lab_delta_what }} changed {{ lab_delta_lines | sort | length }} options
+      where {{ lab_delta_expected | length }} were expected. What it changed is
+      {{ lab_delta_names | sort }}; what was expected is
+      {{ lab_delta_expected | map('regex_replace', '^wireless[.]', '')
+      | map('regex_replace', '[=].*$', '') | sort }}.
+    quiet: true
+
+# The delta and the committed file are two different claims. The delta says what
+# the run asked UCI to change; the fingerprint says the run did not commit it.
+# A run that committed would leave an empty delta and fail the assertion above,
+# and would also change the file, so the two together cannot be satisfied by a
+# run that both wrote and committed.
+- name: Check the run staged its changes rather than committed them for {{ lab_delta_what }}
+  ansible.builtin.assert:
+    that:
+      # Bracket access, not attribute access: Jinja resolves a missing key on a
+      # dict as an error here rather than as undefined, which would report a
+      # templating fault instead of the mismatch this assertion is for.
+      - lab_file_fingerprints['before'] == lab_file_fingerprints['after']
+    fail_msg: >-
+      {{ lab_delta_what }} changed the committed configuration file. A staging
+      run leaves what it writes pending, and the delta above is what it should
+      have left pending.
+    quiet: true

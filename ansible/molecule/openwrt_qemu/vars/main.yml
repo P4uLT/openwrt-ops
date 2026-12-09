@@ -45,7 +45,7 @@ lab_firewall_zones:
 lab_firewall_unmanaged: guests
 # What the unmanaged zone was seeded with. The role must not change any of it.
 lab_firewall_unmanaged_seed:
-  network: lan
+  network: lab_guestnet
   input: REJECT
   output: DROP
   forward: REJECT

@@ -77,20 +77,21 @@
     label: "{{ lab_policy_read.item.section }}.{{ lab_policy_read.item.option }}"
 
 # A list read back as a scalar would show up here as one value instead of two.
-- name: Read the network list of the LAN zone
+# The WAN zone is the one seeded with two entries; the other zones carry one.
+- name: Read the network list of the WAN zone
   community.openwrt.uci:
     config: firewall
-    section: "{{ lab_zone_lan }}"
+    section: "{{ lab_zone_wan }}"
     option: network
-  register: lab_lan_network
+  register: lab_wan_network
   changed_when: false
 
-- name: Check the role did not flatten the LAN network list
+- name: Check the role did not flatten the WAN network list
   ansible.builtin.assert:
     that:
-      - lab_lan_network.result_list | length == 2
-      - lab_lan_network.result_list == ['lan', 'wan']
-    fail_msg: "LAN network is {{ lab_lan_network.result_list }}, expected the seeded list."
+      - lab_wan_network.result_list | length == 2
+      - lab_wan_network.result_list == ['wan', 'lab_uplink']
+    fail_msg: "WAN network is {{ lab_wan_network.result_list }}, expected the seeded list."
     quiet: true
 
 # The expected count comes from the fixture file, not from the guest, so a

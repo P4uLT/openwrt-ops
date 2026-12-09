@@ -90,6 +90,9 @@
     config: firewall
     section: "{{ openwrt_firewall_sections[target.zone] }}"
     option: "{{ target.option }}"
+    # Spelled out instead of left to the module's default, which is `set`
+    # whenever a value is given.
+    command: set
     value: "{{ target.value }}"
   loop: "{{ openwrt_firewall_targets }}"
   loop_control:

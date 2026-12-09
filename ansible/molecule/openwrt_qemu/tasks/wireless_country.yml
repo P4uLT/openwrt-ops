@@ -1,0 +1,95 @@
+---
+# ---- the three country intentions ----------------------------------------
+#
+# Absent leaves whatever the router stores alone, a non-blank string writes
+# it, and an empty string removes the stored setting. Only the stored setting
+# is observed. Nothing here claims that removing the stored setting resets the
+# active regulatory domain; that belongs to wifi-scripts and host firmware,
+# and this guest has neither.
+- name: Check nothing is pending before the country run disturbs the fixture
+  ansible.builtin.include_tasks: tasks/wireless_delta_guard.yml
+  vars:
+    lab_delta_guard_what: the country run disturbs the fixture
+
+- name: Preserve, set and remove the stored country
+  block:
+    - name: Check the fixture stores a country on the first device
+      community.openwrt.uci:
+        config: wireless
+        command: find_all
+        type: wifi-device
+        option: country
+      register: lab_wireless_country_before
+      changed_when: false
+
+    - name: Converge an entry that declares no country
+      ansible.builtin.include_role:
+        name: openwrt_wireless
+      vars:
+        openwrt_wireless_apply: false
+        openwrt_wireless_radios:
+          - device: radio0
+            iface: guestnet
+            channel: "{{ lab_wireless_skip_valid_channel }}"
+            ssid: lab-desired-guestnet
+            mode: ap
+
+    - name: Check an entry with no country left the stored one alone
+      community.openwrt.uci:
+        config: wireless
+        command: find_all
+        type: wifi-device
+        option: country
+      register: lab_wireless_country_preserved
+      changed_when: false
+
+    - name: Check the stored country survived an entry that omitted it
+      ansible.builtin.assert:
+        that:
+          - >-
+            lab_wireless_country_preserved.result_list
+            == lab_wireless_country_before.result_list
+        fail_msg: >-
+          Devices carrying a country went from
+          {{ lab_wireless_country_before.result_list }} to
+          {{ lab_wireless_country_preserved.result_list }} during a run whose
+          entry declared no country.
+        quiet: true
+
+    - name: Converge an entry that asks for the stored country to be removed
+      ansible.builtin.include_role:
+        name: openwrt_wireless
+      vars:
+        openwrt_wireless_apply: false
+        openwrt_wireless_radios:
+          - device: "{{ lab_wireless_country_removed_section }}"
+            iface: guestnet
+            country: ''
+            channel: "{{ lab_wireless_skip_valid_channel }}"
+            ssid: lab-desired-guestnet
+            mode: ap
+
+    - name: Check an empty country removed the stored one
+      community.openwrt.uci:
+        config: wireless
+        command: find_all
+        type: wifi-device
+        option: country
+      register: lab_wireless_country_removed
+      changed_when: false
+
+    - name: Check the stored country is gone and only there
+      ansible.builtin.assert:
+        that:
+          - "'@wifi-device[0]' not in lab_wireless_country_removed.result_list"
+          - "'@wifi-device[1]' in lab_wireless_country_removed.result_list"
+        fail_msg: >-
+          After an empty country, devices carrying one are
+          {{ lab_wireless_country_removed.result_list }}; expected the first
+          gone and the second left alone.
+        quiet: true
+  # Both halves live in one file so a block cannot remember
+  # half of it.
+  always:
+    - name: Restore the fixture and drop what it left pending
+      ansible.builtin.include_tasks: tasks/wireless_restore.yml

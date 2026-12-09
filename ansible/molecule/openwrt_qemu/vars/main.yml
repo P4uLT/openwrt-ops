@@ -183,14 +183,14 @@ lab_wireless_skip_entries:
     channel: '11'
     ssid: lab-desired-mislinked
     mode: ap
-    reason: lab_mislinked links to radio1, not to radio7
+    reason: lab_mislinked does not link to radio7
   - device: radio6
     iface: lab_mlo
     country: FR
     channel: '11'
     ssid: lab-desired-mlo
     mode: ap
-    reason: lab_mlo links to radio6, radio1, not to radio6
+    reason: lab_mlo does not link to radio6
   - device: radio5
     iface: lab_nolink
     country: FR
@@ -221,6 +221,49 @@ lab_wireless_skip_valid_channel: '11'
 lab_wireless_iface_key_seed:
   guestnet: lab-synthetic-guestnet-key
   uplink_ap: lab-synthetic-uplink-key
-# The channel the fixture seeds on radio0. Read back after a restore, to tell
-# a restore that landed from a read that is not reading the file.
-lab_wireless_fixture_channel: '1'
+# An entry the role must refuse before it reads or writes anything. The base
+# entry is well formed, so each case breaks exactly one field and the message
+# has to name that field. A null and a blank string are both refusals: UCI
+# reads them as loss of the option, so an accidental value must never reach a
+# write as one.
+lab_wireless_refusal_base:
+  device: radio0
+  iface: guestnet
+  country: FR
+  channel: '6'
+  ssid: lab-desired-guestnet
+  mode: ap
+lab_wireless_refusal_cases:
+  - broken:
+      country:
+    expect: country
+  - broken:
+      country: '   '
+    expect: country
+  - broken:
+      ssid: ''
+    expect: ssid
+  - broken:
+      mode: ''
+    expect: mode
+  - broken:
+      channel: true
+    expect: channel
+  - broken:
+      disabled: 'yes'
+    expect: disabled
+  - broken:
+      device:
+    expect: device
+  - broken:
+      iface:
+    expect: iface
+# The field a country removal is expressed with. An empty string means remove
+# the stored setting; absent means leave it alone. The role must not claim
+# that removing the stored setting resets the active regulatory domain, so
+# only the stored setting is checked here.
+lab_wireless_country_removed_section: radio0
+
+# Content UCI cannot parse. A file that will not load is the one failure the
+# role must report rather than read as "the guest carries none of these".
+lab_wireless_broken_config: "this is not a uci configuration\n"

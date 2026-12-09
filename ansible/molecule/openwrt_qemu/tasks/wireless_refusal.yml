@@ -1,0 +1,36 @@
+---
+# One refusal case, run once per case by the loop that includes this file.
+#
+# A refusal is a failed play unless it is caught, and Molecule aborts the whole
+# test sequence when converge fails. So each case runs the role inside a block
+# and keeps the message it refused with. The block is inside the included file
+# so that the loop keeps going after a case is rescued.
+#
+# The role validates before it reads or writes, so a case that only breaks the
+# shape of an entry never touches the guest and needs no restore.
+
+- name: Run the role with the entry under test
+  block:
+    - name: Converge the role with one entry the role must refuse
+      ansible.builtin.include_role:
+        name: openwrt_wireless
+      vars:
+        openwrt_wireless_apply: false
+        openwrt_wireless_radios:
+          - "{{ lab_wireless_refusal_base | combine(lab_case.broken) }}"
+
+  rescue:
+    # include_role reports its own failure as "One or more items failed" and
+    # keeps the task that actually refused under 'results'. Reading the outer
+    # message would compare every case against that one sentence, so the
+    # nested messages are the ones collected. Both shapes are handled: a result
+    # with 'results' and a result without one.
+    - name: Keep the message the role refused with
+      ansible.builtin.set_fact:
+        lab_wireless_refusals: >-
+          {{ (lab_wireless_refusals | default([]))
+          + [{'expect': lab_case.expect,
+              'msg': (ansible_failed_result.results
+                      | default([ansible_failed_result]))
+                     | map(attribute='msg') | select('string') | list
+                     | join(' ~ ')}] }}

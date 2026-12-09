@@ -1,0 +1,72 @@
+---
+- name: Check nothing is pending before the single-radio run disturbs
+  # The single-radio run disturbs nothing, but its delta has to measure
+  # that run alone.
+  ansible.builtin.include_tasks: tasks/wireless_delta_guard.yml
+  vars:
+    lab_delta_guard_what: single-radio run
+
+# One radio is a supported invocation: a single-radio board is the common
+# case, and the second radio has to survive a run that never mentions it. The
+# delta proves both halves at once: the sections it changed are exactly the
+# target's two, so the target moved and the other did not.
+- name: Converge a single radio and leave the other alone
+  block:
+    - name: Run the role for one radio only
+      ansible.builtin.include_role:
+        name: openwrt_wireless
+      vars:
+        openwrt_wireless_apply: false
+        openwrt_wireless_radios:
+          - device: radio1
+            iface: uplink_ap
+            country: FR
+            channel: '36'
+            ssid: lab-desired-uplink
+            mode: ap
+
+    - name: Check the role skipped nothing for a well-formed single radio
+      ansible.builtin.assert:
+        that:
+          - openwrt_wireless_skipped | length == 0
+        fail_msg: "The role skipped {{ openwrt_wireless_skipped }}."
+        quiet: true
+
+    - name: Read what the single-radio run left pending
+      community.openwrt.command:
+        cmd: uci changes wireless
+      register: lab_wireless_single_delta_raw
+      no_log: true
+      changed_when: false
+
+    # Two facts from one read. The section each change belongs to, and the
+    # section.option pair itself. The section list is built by cutting at the
+    # first dot rather than by keeping a capture group, so nothing here depends
+    # on a backreference surviving templating.
+    - name: Keep the section and option the single-radio run changed
+      ansible.builtin.set_fact:
+        lab_wireless_single_delta: >-
+          {{ lab_wireless_single_delta_raw.stdout
+          | regex_findall('wireless[.]([^.=]+)[.]([^=]+)=')
+          | map('join', '.') | list }}
+        lab_wireless_single_sections: >-
+          {{ lab_wireless_single_delta_raw.stdout
+          | regex_findall('wireless[.]([^.=]+)[.]') | unique | list | sort }}
+      no_log: true
+
+    - name: Check the single-radio run changed exactly the target's sections
+      ansible.builtin.assert:
+        that:
+          - lab_wireless_single_sections == ['radio1', 'uplink_ap']
+        fail_msg: >-
+          The single-radio run changed the sections
+          {{ lab_wireless_single_sections }}, which are not only radio1 and
+          uplink_ap. A run that named one radio must change that radio's
+          sections and no other. It changed
+          {{ lab_wireless_single_delta | unique | sort }}.
+        quiet: true
+  # Both halves live in one file so a block cannot remember
+  # half of it.
+  always:
+    - name: Restore the fixture and drop what it left pending
+      ansible.builtin.include_tasks: tasks/wireless_restore.yml

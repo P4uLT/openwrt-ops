@@ -18,7 +18,7 @@ exist, and carries the values for each:
 |-----|-----------|----------|-------------|
 | `device` | — | yes | Name of the existing `wifi-device` section |
 | `iface` | — | yes | Name of the existing `wifi-iface` section |
-| `country` | `wifi-device` | yes | Regulatory domain country code |
+| `country` | `wifi-device` | no | See [the three country intentions](#the-three-country-intentions) |
 | `channel` | `wifi-device` | yes | Channel number, or `auto` |
 | `disabled` | `wifi-device` | no | `true` or `false`. Omitted means left alone |
 | `ssid` | `wifi-iface` | yes | Network name |
@@ -47,6 +47,38 @@ exist, and carries the values for each:
 The default radio list is empty. The role carries no hardware identifiers and
 does not edit a radio it was not told about, so a playbook that wants wireless
 has to say which radios and which interfaces.
+
+## Validation
+
+Every entry is checked before the role reads or writes anything, and a bad
+entry is refused rather than written. The message names the field and what it
+has to be; it never repeats the value, because an entry carries an SSID and a
+validation error is the wrong place to print one.
+
+- `device`, `iface`, `ssid` and `mode` must be non-blank strings
+- `channel` must be a non-blank string or an integer
+- `disabled`, when present, must be a boolean
+- `country` follows the three intentions below
+
+A null, a blank string, a boolean where a string belongs, and a number where
+a boolean belongs are all refused. That is deliberate: UCI reads a null or an
+empty string as loss of the option and a list as a list mutation, so a value
+that arrived by accident must never reach a write as a removal.
+
+## The three country intentions
+
+`country` has three distinct meanings and they are kept apart.
+
+| Written | Meaning |
+|---------|---------|
+| absent | leave whatever the router stores alone |
+| a non-blank string | write that country |
+| `''` | remove the stored setting |
+
+Removing the stored setting is what the role does. It makes **no** claim that
+the active regulatory domain is reset: that is decided by `wifi-scripts` and
+by host firmware, and a device without `wifi-scripts` has no domain to reset.
+A null or a whitespace-only `country` is refused, not treated as a removal.
 
 ## What the role does not do
 
@@ -92,6 +124,17 @@ one radio need a role change, not a longer list.
 
 ## Notes
 
+- The role refuses a configuration UCI cannot parse. That failure makes every
+  lookup match nothing, which would otherwise be reported as a radio the role
+  cannot verify, so the load is checked first and reported as a load failure.
+  A configuration file that is **not there at all** is not refused: UCI reads a
+  missing package as empty, so such a guest is reported as a set of radios the
+  role cannot verify. Closing that gap needs a file-existence module, and an
+  OpenWrt guest has no Python for one to run on.
+- Writes suppress their diff. The diff a UCI module builds serialises the
+  whole section, including options this role never writes, and an interface
+  carries an encryption key. Suppressing it on every write is what keeps a key
+  out of a run log even when the operator runs with `--diff`.
 - Changes are committed only when a write changed something.
 - With `openwrt_wireless_apply: false` the configuration is on disk but not
   active. It takes effect on the next reload or reboot. That is a supported

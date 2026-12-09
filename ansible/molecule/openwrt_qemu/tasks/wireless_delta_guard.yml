@@ -1,0 +1,24 @@
+---
+# Check the guest holds no pending wireless change before a block disturbs the
+# fixture. Without this, a read of a value written before a restore still
+# returned it, because the guest keeps the change in /tmp/.uci and a UCI read
+# merges it over the file.
+#
+# The caller sets lab_delta_guard_what to name what it is about to disturb.
+# The register name is fixed and reused on purpose: each caller asserts on it
+# before the next caller reads it.
+- name: Check nothing is pending before {{ lab_delta_guard_what }}
+  community.openwrt.command:
+    cmd: uci changes wireless
+  register: lab_wireless_delta_read
+  changed_when: false
+
+- name: Check the guest holds no pending wireless change
+  ansible.builtin.assert:
+    that:
+      - lab_wireless_delta_read.stdout | trim | length == 0
+    fail_msg: >-
+      The guest holds pending wireless changes before {{ lab_delta_guard_what }},
+      so a later delta would not measure that run alone:
+      {{ lab_wireless_delta_read.stdout | trim }}.
+    quiet: true

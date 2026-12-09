@@ -1,0 +1,20 @@
+---
+# Put the fixture back and drop everything the guest is still holding of it.
+#
+# Restoring the file is not enough. The guest keeps pending UCI changes in
+# /tmp/.uci/wireless, a UCI read merges them over the file, and a later commit
+# would write them back over the restored fixture. Discard them so the next
+# read sees the file.
+#
+# One file, included by every block that disturbs the fixture, so no block can
+# be added that remembers half of it.
+- name: Restore the fixture
+  community.openwrt.copy:
+    src: "{{ lab_wireless_fixture }}"
+    dest: "{{ lab_wireless_config }}"
+    mode: '0644'
+
+- name: Discard the UCI changes the restore left pending
+  community.openwrt.uci:
+    config: wireless
+    command: revert

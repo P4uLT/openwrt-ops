@@ -1,11 +1,6 @@
 ---
-# One radio is a supported invocation: a single-radio board is the common case,
-# and the second radio has to survive a run that never mentions it.
-#
-# The fixture goes back first so the expected delta can be written down from it
-# rather than inferred from an earlier phase, and the delta is compared line for
-# line: the target's four changes and nothing else, so the target moved and the
-# other radio did not.
+# Restore a known baseline. The exact delta must contain only the four
+# expected changes on the declared pair.
 
 - name: Put the fixture back before the single-radio run measures anything
   ansible.builtin.include_tasks: tasks/wireless_restore.yml
@@ -65,11 +60,8 @@
     - name: Restore the fixture and drop what it left pending
       ansible.builtin.include_tasks: tasks/wireless_restore.yml
 
-# An empty list is a supported invocation, not an error: a board with no radio
-# to manage has nothing to declare. The role reads the configuration to verify
-# what it was given, and with nothing given it has nothing to verify, so it
-# must not read the configuration at all. Every task that reads it is guarded
-# on a non-empty list; the run log shows those tasks as skipping.
+# [] must write nothing and skip every UCI lookup. Check the file and
+# delta here; the run log shows whether the probes ran.
 - name: Converge an empty radio list and touch nothing
   block:
     - name: Check nothing is pending before the empty run disturbs the fixture

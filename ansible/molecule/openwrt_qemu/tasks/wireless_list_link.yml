@@ -1,17 +1,7 @@
 ---
-# A link can be written as a list even when it carries one device. wireless.uc
-# reads it with parse_array and supports MLO, so a role that rewrote the option
-# as a scalar would flatten a deliberate list on a guest that meant it as one.
-#
-# This seeds a well-formed interface whose link IS a single-element list,
-# converges the role against it, and checks the committed syntax survived: the
-# role reports the entry as verifiable and writes ssid and mode, and the link
-# stays a list.
-#
-# uci show cannot tell a one-element list from a scalar, both render as
-# device='radio0', so the committed file is what has to be read. The read is
-# suppressed because the file carries keys; the section under test carries none,
-# and what is asserted is a boolean.
+# A single-element device list must match without being flattened.
+# uci show renders the list like a scalar, so check the committed syntax
+# and the pending delta separately.
 
 - name: Put the fixture back before the list-link run measures anything
   ansible.builtin.include_tasks: tasks/wireless_restore.yml
@@ -88,12 +78,8 @@
           link names one device and must be verifiable, not skipped.
         quiet: true
 
-    # Checking the committed file alone would miss a rewrite that is only
-    # staged: the file would still hold its list, and the run would pass while
-    # sitting on a pending scalar link. The exact delta closes that, and the
-    # three lines below are the whole of it. mode is absent because the seeded
-    # interface already holds ap, and device is absent because the role reads
-    # the link and never writes it.
+    # The file check misses pending rewrites. Require exactly these changes:
+    # mode is already ap, and the role must not write device.
     - name: Prove exactly what the list-link run changed
       ansible.builtin.include_tasks: tasks/wireless_delta.yml
       vars:
@@ -103,10 +89,8 @@
           - "wireless.radio0.channel='6'"
           - "wireless.radio0.country='FR'"
 
-    # Read the section the case seeded, and nothing else. The range ends at the
-    # next section header, so no other section's options can be pulled in, and
-    # this section carries no key: it has a device, a network, an ssid and a
-    # mode. That is what lets the assertion below print what it saw.
+    # The range ends at the next section header. The synthetic section has
+    # no key, so its contents can appear in the failure message.
     - name: Read the committed section for the interface the case seeded
       community.openwrt.command:
         cmd: >-

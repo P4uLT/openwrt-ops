@@ -1,12 +1,6 @@
 ---
-# A radio is two sections: a wifi-device owning country and channel, and a
-# wifi-iface owning ssid and mode. Every skip case names a pair the role
-# cannot verify, so none of those five options may appear in what the run
-# changed.
-#
-# The block puts the fixture back before it disturbs anything, so the run is
-# measured against a known baseline and the expected delta can be written down
-# exactly instead of inferred from whatever an earlier phase committed.
+# Start from the seeded state. Compare the exact delta so a write to either
+# section of a skipped pair fails the test.
 
 - name: Put the fixture back before the skip run measures anything
   ansible.builtin.include_tasks: tasks/wireless_restore.yml

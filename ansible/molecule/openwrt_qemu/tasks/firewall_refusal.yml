@@ -1,23 +1,10 @@
 ---
-# The shared half of every firewall refusal case: run the role, keep its
-# refusal, require that the refused run changed nothing, and put the fixture
-# back.
+# Check a refused firewall run, then restore the fixture. The caller sets
+# lab_case_what (label), lab_case_refusals (expected message fragments), and
+# lab_case_vars (role inputs) after committing any fixture change.
 #
-# The caller disturbs the fixture, or the role's input, and commits whatever it
-# did. It then includes this file with three variables:
-#
-#   lab_case_what      names the case in every message
-#   lab_case_refusals  fragments the refusal has to contain, one per entry
-#   lab_case_vars      the six role variables the case is given
-#
-# The role is given a LAN policy that differs from the fixture, so a partial
-# apply would change the file. That is what makes the comparison below about
-# ordering rather than about a zone that could not be written at all.
-#
-# Both halves of "changed nothing" are needed. The delta says what the run
-# asked UCI to change; the file says whether it committed it. A run that wrote
-# and committed would leave an empty delta and a changed file, so only the two
-# together pin the claim.
+# Compare both the file and the pending UCI delta. A write followed by a
+# commit can change the file without leaving a delta.
 
 - name: Converge the firewall role and keep its refusal
   block:
@@ -108,10 +95,8 @@
       register: lab_case_delta_after
       changed_when: false
 
-    # The file and the delta are reported together rather than as two
-    # assertions, because the pair is one claim: a run that wrote and committed
-    # fails the delta half and passes the file half, and the operator needs to
-    # see both to know which happened.
+    # A committed write can leave the delta empty. A pending write can leave
+    # the file intact. Require both checks to pass.
     - name: Check the refused run changed no policy and staged none
       ansible.builtin.assert:
         that:

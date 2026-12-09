@@ -1,12 +1,6 @@
 ---
-# Check the guest holds no pending wireless change before a block disturbs the
-# fixture. Without this, a read of a value written before a restore still
-# returned it, because the guest keeps the change in /tmp/.uci and a UCI read
-# merges it over the file.
-#
-# The caller sets lab_delta_guard_what to name what it is about to disturb.
-# The register name is fixed and reused on purpose: each caller asserts on it
-# before the next caller reads it.
+# Require an empty delta before disturbing the fixture: UCI overlays pending
+# changes on the file. The caller names the case in lab_delta_guard_what.
 - name: Read what is pending before {{ lab_delta_guard_what }}
   community.openwrt.command:
     cmd: uci changes wireless

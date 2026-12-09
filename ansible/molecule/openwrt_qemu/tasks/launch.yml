@@ -7,11 +7,8 @@
   changed_when: true
 
 - name: Build the exact QEMU command line
-  # Every list item is exactly one command-line argument: the shell launch
-  # below joins the quoted items with spaces, so an item containing a space
-  # would reach QEMU as a single argument and be rejected. This list is
-  # also the command line the receipt records, which ownership.yml compares
-  # against the live /proc cmdline.
+  # One list item per argument. The shell quotes each item when it launches
+  # QEMU. The receipt records the same list for ownership.yml to verify.
   ansible.builtin.set_fact:
     lab_qemu_argv:
       - /usr/bin/env

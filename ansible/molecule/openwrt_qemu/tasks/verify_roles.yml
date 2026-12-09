@@ -1,11 +1,6 @@
 ---
-# Assertions for the roles converged by tasks/seed_roles.yml.
-#
-# Structure is read through UCI's positional selectors, never through a
-# renderer: `uci show` prints these anonymous sections as @zone[n] while
-# `uci -X show` prints generated identifiers that look like names and are not.
-#
-# Every read is changed_when: false, so a read-only phase reports no change.
+# Check converge results via UCI. Anonymous zones use @zone[n]; the
+# generated IDs shown by uci -X show are not authored section names.
 
 - name: List the firewall zone sections by position
   community.openwrt.uci:
@@ -137,21 +132,9 @@
     loop_var: lab_unmanaged_read
     label: "{{ lab_unmanaged_read.item }}"
 
-# ---- refusal cases -------------------------------------------------------
-#
-# A Molecule converge that fails aborts the whole test sequence, so a role
-# that must fail runs inside a block with a rescue and the failure is asserted
-# instead of propagating. Each case disturbs the fixture or the role's input,
-# requires its own refusal message, requires that the refused run changed
-# nothing, and restores the fixture whatever happened. tasks/firewall_refusal.yml
-# holds the half every case shares, so the disturbance and the expectation stay
-# visible at each call site and no case can forget half of the comparison.
-#
-# The two zone cases disturb WAN, never LAN. LAN stays a valid, writable target
-# that the role is given a differing policy for, so a role that wrote the
-# entries it could before meeting the refusal would change the file and fail the
-# comparison. Disturbing LAN instead would hide that: the first zone the role
-# resolves would be the broken one, and the ordering would never be tested.
+# Refusal cases disturb WAN and keep LAN resolvable. When LAN still holds a
+# seeded policy, these checks catch a premature LAN write before WAN refuses.
+# The shared helper checks the diagnostic, file and pending delta, then restores.
 
 - name: Refuse a configuration where two zones share one name
   block:
@@ -210,11 +193,8 @@
           - wan
         lab_case_vars: "{{ lab_firewall_refusal_vars }}"
 
-# An explicit `set` with nothing to write deletes the option, so a policy that
-# arrived empty would remove a policy instead of failing. The bad value is the
-# last of the six, and the five before it are valid and differ from the
-# fixture, so a role that validated per write would have changed the file
-# before reaching it.
+# Put the invalid value last. UCI would delete an empty policy, and
+# validation per write could leave earlier policies changed.
 - name: Refuse a policy value the role cannot write
   ansible.builtin.include_tasks: tasks/firewall_refusal.yml
   loop: "{{ lab_firewall_invalid_policies }}"
@@ -247,12 +227,7 @@
       the restores, expected {{ lab_firewall_fixture_zones }}.
     quiet: true
 
-# ---- wireless ------------------------------------------------------------
-#
-# A radio is two sections: a wifi-device owning country and channel, and a
-# wifi-iface owning ssid and mode. Everything below reads the value back on
-# the section that owns it, so a role that wrote ssid onto the device shows
-# up as a device carrying an option it should not have.
+# Check radio settings on wifi-device and SSID/mode on wifi-iface.
 
 - name: Count the wireless device and interface sections the guest holds
   community.openwrt.uci:
@@ -296,11 +271,8 @@
       interfaces.
     quiet: true
 
-# The assertion that fails against the old code, so it runs first: a device
-# carrying an ssid is the defect itself, while the value checks below only
-# show its consequence. It reads option presence rather than a value, because
-# reading an option a section does not carry fails the task instead of
-# returning an empty value.
+# Check for the misplaced SSID before checking values. UCI GET fails for a
+# missing option, so use a presence lookup.
 - name: List the device sections that carry an ssid option
   community.openwrt.uci:
     config: wireless
@@ -485,38 +457,16 @@
     loop_var: read
     label: "{{ read.item }}"
 
-# ---- radios the role cannot verify ---------------------------------------
-#
-# An entry the role cannot verify is skipped, not fatal: the run continues,
-# reports what it skipped, and leaves both sections of the skipped pair alone
-# while the valid pairs still converge.
-#
-# Everything below disturbs the fixture on purpose, and two things are true
-# before each disturbance. They are checked rather than assumed.
-#
-# The values checked earlier in this file were read after the guest rebooted,
-# so they are values the role committed to the configuration file rather than
-# values still held in memory. A write that never reached the file could not
-# survive a reboot. That is what makes "committed" a claim here.
-#
-# The guest also keeps pending UCI changes in /tmp/.uci/wireless. A UCI read
-# merges them over the file and a later commit would write them back over a
-# restored fixture, so a disturbance starts only from an empty delta. Without
-# that, a read of a value written before a restore still returned it.
-#
-# The restore, the discard and the pending-change check are one file each,
-# shared by every block below, so a block cannot be added that remembers
-# half of one of them. The blocks themselves live in their own files.
+# Valid pairs must converge without touching skipped pairs.
+# Earlier reads follow a reboot, so they check persisted UCI values.
+# These cases require an empty delta before disturbing the fixture. Copying
+# the file back does not clear pending changes in /tmp/.uci/wireless.
 
 - name: Prove a skipped radio leaves a valid one alone
   ansible.builtin.include_tasks: tasks/wireless_skip.yml
 
-# ---- entries the role must refuse ----------------------------------------
-#
-# UCI reads a null, an empty string and the wrong type as loss of an option or
-# as a list mutation, so the role refuses them before it reads anything. Each
-# case breaks one field of a well formed entry and the message has to name it.
-# Validation runs before the first lookup, so none of these touches the guest.
+# Break one field per case. Require the field's diagnostic before any UCI
+# lookup or write. Some invalid values would otherwise delete options.
 
 - name: Refuse an entry the role cannot write
   ansible.builtin.include_tasks: tasks/wireless_refusal.yml

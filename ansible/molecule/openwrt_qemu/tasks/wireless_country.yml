@@ -1,11 +1,6 @@
 ---
-# ---- the three country intentions ----------------------------------------
-#
-# Absent leaves whatever the router stores alone, a non-blank string writes
-# it, and an empty string removes the stored setting. Only the stored setting
-# is observed. Nothing here claims that removing the stored setting resets the
-# active regulatory domain; that belongs to wifi-scripts and host firmware,
-# and this guest has neither.
+# Omitted country preserves the value, a code sets it, and an empty string
+# removes it. Check stored UCI values, not the active regulatory domain.
 - name: Check nothing is pending before the country run disturbs the fixture
   ansible.builtin.include_tasks: tasks/wireless_delta_guard.yml
   vars:

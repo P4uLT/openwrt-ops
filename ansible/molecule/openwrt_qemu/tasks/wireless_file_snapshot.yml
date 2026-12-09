@@ -1,14 +1,6 @@
 ---
-# Snapshot the committed configuration file.
-#
-# The read is suppressed because the file carries encryption keys, so the
-# content never reaches a run log. The caller names the slot, so a before and
-# an after do not overwrite each other, and wireless_delta.yml compares the two
-# to show a staging run left the committed file alone.
-#
-# There is no digest filter in this Ansible, and reaching for md5sum on the
-# guest would add a dependency on a busybox applet this image is not required
-# to ship. Comparing the two reads directly proves the same thing without one.
+# Save committed bytes in the caller's before or after slot. Hide the
+# result because the file contains keys. wireless_delta.yml compares them.
 - name: Read the committed wireless configuration
   community.openwrt.command:
     cmd: cat /etc/config/wireless

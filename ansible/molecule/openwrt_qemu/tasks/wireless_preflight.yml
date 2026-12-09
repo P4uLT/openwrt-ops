@@ -1,29 +1,11 @@
 ---
-# The role's promise includes activation. wifi-scripts provides /sbin/wifi and
-# its reload verb is how the role activates what it writes, so it checks that
-# binary before the first write and refuses when it is absent.
-#
-# This pinned image has no /sbin/wifi, so the refusal is the case provable
-# here. A successful reload is not, and the report says so rather than implying
-# the positive path is covered.
-#
-# Two cases, because the guard has two halves. A well-formed entry that
-# differs from the fixture on every option the role writes must refuse. An
-# entry the guest cannot resolve must skip and converge instead: that run
-# writes nothing and activates nothing, so refusing there would turn the
-# documented skip into a fatal error for a prerequisite it never needed.
-#
-# Neither case passes openwrt_wireless_apply. The refusal only happens when the
-# role is applying, so passing it would prove nothing; leaving it out is what
-# shows the default is to apply.
+# This image lacks /sbin/wifi. A valid pair must refuse before writing, but
+# an all-skipped run must succeed because it has nothing to activate.
+# Both cases omit openwrt_wireless_apply to exercise the default. Neither
+# case proves a successful reload.
 
-# ---- the check form itself -------------------------------------------------
-#
-# A refusal cannot tell "the binary is absent" from "this command form never
-# reports success". Both produce a refusal, and only the second would be a
-# false one on every router that does carry wifi-scripts. The role looks for
-# the binary with a shell test, so the same form runs against a path this guest
-# does carry and has to return 0. This checks the check, not the role.
+# A positive control distinguishes a missing binary from a broken check.
+# Run the same shell test on /sbin/reboot without executing it.
 - name: Check the preflight command form can report success on this guest
   community.openwrt.command:
     cmd: test -x /sbin/reboot
@@ -60,11 +42,7 @@
       vars:
         lab_snapshot_slot: before
 
-    # Only the role call is rescued, and the rescue only keeps its message: a
-    # setup fault here would otherwise pass as evidence that the role refused.
-    # The assertions sit after the block, so they run for both outcomes and a
-    # role that applied instead of refusing fails on the refusal itself rather
-    # than on a later delta.
+    # Rescue only the role call, so a setup failure cannot count as refusal.
     - name: Converge one radio and keep whatever it reported
       block:
         - name: Converge one radio with the default apply setting
@@ -134,12 +112,7 @@
     - name: Restore the fixture and drop what it left pending
       ansible.builtin.include_tasks: tasks/wireless_restore.yml
 
-# ---- every entry skipped, applying ----------------------------------------
-#
-# The declared device exists on the guest and the declared interface does not,
-# so the entry is skipped for a stated reason and the run has nothing it can
-# write. With nothing actionable there is nothing to activate, and the reload
-# prerequisite must not become a reason to fail the run.
+# An existing device paired with a missing iface must skip, not try to reload.
 - name: Skip an unverifiable entry without refusing for the missing binary
   block:
     - name: Put the fixture back before the skipping run measures anything

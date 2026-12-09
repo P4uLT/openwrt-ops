@@ -1,11 +1,6 @@
 ---
-# Stage the synthetic configuration the role assertions read. Tasks 2 and 3
-# extend this file with their own fixtures.
-#
-# Staging happens once per guest. Molecule re-runs this converge for its
-# idempotence phase, and re-staging would undo the writes the role made and
-# report changes that are not changes. The unmanaged zone is the marker: the
-# role never touches it, so its presence means the fixture is already in place.
+# Stage each fixture once. Reseeding during Molecule's idempotence phase
+# would undo the role's writes. Use markers the roles never change.
 - name: Check whether this guest already carries the firewall fixture
   community.openwrt.uci:
     config: firewall

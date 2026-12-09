@@ -1,11 +1,6 @@
 ---
-# openwrt_firewall - Configure firewall zones and forwarding
-#
-# Firewall4 writes zone sections anonymously: the file holds a bare
-# `config zone` and keeps the identity in `option name`. A literal
-# `section: lan` therefore addresses nothing and the module refuses with
-# "cannot set firewall.lan.input: Entry not found". Every managed zone is
-# resolved by the name it carries, and only a unique match is written to.
+# Stock firewall4 zones are anonymous. Resolve each zone by its option name
+# rather than assuming a UCI section named lan or wan.
 
 - name: Describe the managed zones and the policy each one owns
   ansible.builtin.set_fact:
@@ -29,16 +24,8 @@
         option: forward
         value: "{{ openwrt_firewall_wan_forward }}"
 
-# The module's explicit `set` reads an empty value as a removal. With an option
-# named, a null or an empty string deletes it, and an empty list does the same.
-# A policy that arrived empty would therefore take the option away instead of
-# failing, and a zone carrying no input policy is not what was asked for.
-#
-# The check runs before the first lookup, so an invalid value late in the list
-# cannot leave an earlier valid one written. The message names the field and the
-# requirement and reports the type it received rather than the value: these six
-# are policy keywords, but a variable misused for something else should not
-# print itself into a run log.
+# UCI SET treats null, an empty string, or an empty list as deletion.
+# Validate all policies before writing. Report the field and type, not the value.
 - name: Refuse a policy this role cannot write
   ansible.builtin.assert:
     that:

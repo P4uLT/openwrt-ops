@@ -1,6 +1,97 @@
 ---
 # openwrt_network - Configure network interfaces
 
+# UCI reads an explicit empty value as a request to delete the option, and a
+# null value as no value at all, so the module reads instead of writing.
+# Check every input before the first write: a refusal that arrives after the
+# LAN address changed has already dropped the session it was meant to keep.
+# Report the field and its type, not the value.
+- name: Refuse an input this role cannot write
+  ansible.builtin.assert:
+    that:
+      # Each test stands alone: `string` on null raises no template error,
+      # so a null value is refused by name instead of crashing the loop.
+      - setting.value is string
+      - setting.value | string | length > 0
+    fail_msg: >-
+      {{ setting.name }} must be a non-empty string. It arrived as
+      {{ setting.value | type_debug }}. The role writes nothing at all: only a
+      non-empty string is a value it can write, and an empty one would ask UCI
+      to delete the option.
+    quiet: true
+  loop:
+    - name: openwrt_network_lan_ip
+      value: "{{ openwrt_network_lan_ip }}"
+    - name: openwrt_network_lan_netmask
+      value: "{{ openwrt_network_lan_netmask }}"
+    - name: openwrt_network_lan_protocol
+      value: "{{ openwrt_network_lan_protocol }}"
+    - name: openwrt_network_wan_protocol
+      value: "{{ openwrt_network_wan_protocol }}"
+  loop_control:
+    loop_var: setting
+    label: "{{ setting.name }}"
+
+# The two optional inputs may be empty, which skips their write. Anything
+# else that is not a string reaches the module as something other than a
+# value to write.
+- name: Refuse an optional input that is not a string
+  ansible.builtin.assert:
+    that:
+      - setting.value is string
+    fail_msg: >-
+      {{ setting.name }} must be a string, empty when the input is not
+      wanted. It arrived as {{ setting.value | type_debug }}. Only an empty
+      string means skip: the role refuses anything else rather than pass it
+      on.
+    quiet: true
+  loop:
+    - name: openwrt_network_wan6_protocol
+      value: "{{ openwrt_network_wan6_protocol }}"
+    - name: openwrt_network_globals_ula_prefix
+      value: "{{ openwrt_network_globals_ula_prefix }}"
+  loop_control:
+    loop_var: setting
+    label: "{{ setting.name }}"
+
+# wan6 and globals are written only when their input is not empty, so only
+# those writes need a section the configuration already carries.
+- name: Describe the sections this run writes to
+  ansible.builtin.set_fact:
+    openwrt_network_sections: >-
+      {{ ['lan', 'wan']
+      + (['wan6'] if openwrt_network_wan6_protocol | string | length > 0 else [])
+      + (['globals'] if openwrt_network_globals_ula_prefix | string | length > 0 else []) }}
+
+# UCI answers a section it cannot read with an empty result. Read every
+# managed section before the first write, and let the read report the missing
+# section here: the module's own error would not name the section.
+- name: Read each managed section
+  community.openwrt.uci:
+    config: network
+    command: get
+    section: "{{ item }}"
+  register: openwrt_network_section_reads
+  loop: "{{ openwrt_network_sections }}"
+  loop_control:
+    label: "{{ item }}"
+  failed_when: false
+  changed_when: false
+
+- name: Refuse a managed section the configuration does not carry
+  ansible.builtin.assert:
+    that:
+      - section_read.result | default('') | length > 0
+    fail_msg: >-
+      The network configuration carries no '{{ section_read.item }}' section,
+      so the role has nothing to write there. It refuses instead of creating a
+      skeleton section or reporting a module error.
+    quiet: true
+  loop: "{{ openwrt_network_section_reads.results }}"
+  loop_control:
+    loop_var: section_read
+    label: "{{ section_read.item }}"
+
 - name: Set LAN IP address
   community.openwrt.uci:
     config: network
@@ -39,7 +130,9 @@
     section: wan6
     option: proto
     value: "{{ openwrt_network_wan6_protocol }}"
-  when: openwrt_network_wan6_protocol
+  # An empty value means "not wanted": the write is skipped, never run with
+  # an empty value, which UCI reads as a request to delete the option.
+  when: openwrt_network_wan6_protocol | string | length > 0
   notify: Commit and reload network
 
 - name: Set ULA prefix
@@ -48,5 +141,5 @@
     section: globals
     option: ula_prefix
     value: "{{ openwrt_network_globals_ula_prefix }}"
-  when: openwrt_network_globals_ula_prefix
+  when: openwrt_network_globals_ula_prefix | string | length > 0
   notify: Commit and reload network

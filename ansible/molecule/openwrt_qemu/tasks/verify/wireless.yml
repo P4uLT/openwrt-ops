@@ -1,7 +1,7 @@
 ---
 # Runs after the reboot proof. These cases move sections around and leave
 # pending UCI changes in /tmp/.uci, so verify.yml must include this file
-# after tasks/verify_reboot.yml.
+# after tasks/verify/reboot.yml.
 
 # Check radio settings on wifi-device and SSID/mode on wifi-iface.
 
@@ -239,13 +239,13 @@
 # the file back does not clear pending changes in /tmp/.uci/wireless.
 
 - name: Prove a skipped radio leaves a valid one alone
-  ansible.builtin.include_tasks: tasks/wireless_skip.yml
+  ansible.builtin.include_tasks: tasks/verify/wireless_skip.yml
 
 # Break one field per case. Require the field's diagnostic before any UCI
 # lookup or write. Some invalid values would otherwise delete options.
 
 - name: Refuse an entry the role cannot write
-  ansible.builtin.include_tasks: tasks/wireless_refusal.yml
+  ansible.builtin.include_tasks: tasks/verify/wireless_refusal.yml
   loop: "{{ lab_wireless_refusal_cases }}"
   loop_control:
     loop_var: lab_case
@@ -285,7 +285,7 @@
     # breaks the configuration on purpose, and a case that failed to put it
     # back would leave every later wireless case measuring the wrong file.
     - name: Restore the fixture before breaking the configuration
-      ansible.builtin.include_tasks: tasks/wireless_restore.yml
+      ansible.builtin.include_tasks: tasks/verify/wireless_restore.yml
 
     # Seeding happens here rather than inside the role-only rescue. Failing to
     # write the broken file is a fault in this case, not a refusal by the role,
@@ -342,21 +342,21 @@
   # restore running whether or not the refusal was raised.
   always:
     - name: Restore the fixture and drop what it left pending
-      ansible.builtin.include_tasks: tasks/wireless_restore.yml
+      ansible.builtin.include_tasks: tasks/verify/wireless_restore.yml
 
 # The second refusal is environmental rather than about the entry: the role
 # promises to activate what it writes, and this guest carries no /sbin/wifi.
 - name: Refuse to apply where the router carries no /sbin/wifi
-  ansible.builtin.include_tasks: tasks/wireless_preflight.yml
+  ansible.builtin.include_tasks: tasks/verify/wireless_preflight.yml
 
 - name: Prove the three country intentions are kept apart
-  ansible.builtin.include_tasks: tasks/wireless_country.yml
+  ansible.builtin.include_tasks: tasks/verify/wireless_country.yml
 
 - name: Prove a single-radio run changes its target and nothing else
-  ansible.builtin.include_tasks: tasks/wireless_single.yml
+  ansible.builtin.include_tasks: tasks/verify/wireless_single.yml
 
 - name: Prove a single-element list link is not rewritten
-  ansible.builtin.include_tasks: tasks/wireless_list_link.yml
+  ansible.builtin.include_tasks: tasks/verify/wireless_list_link.yml
 
 - name: Check the guest holds the fixture after the wireless restores
   community.openwrt.uci:

@@ -14,18 +14,18 @@
   vars_files: [vars/main.yml]
   tasks:
     - name: Read and check the applied settings
-      ansible.builtin.include_tasks: tasks/verify_settings.yml
+      ansible.builtin.include_tasks: tasks/verify/system.yml
 
     - name: Prove the settings survive a reboot
-      ansible.builtin.include_tasks: tasks/verify_reboot.yml
+      ansible.builtin.include_tasks: tasks/verify/reboot.yml
 
     - name: Check the static DHCP reservations
-      ansible.builtin.include_tasks: tasks/verify_dhcp.yml
+      ansible.builtin.include_tasks: tasks/verify/dhcp.yml
 
     # Last two: they leave pending UCI changes or a disturbed fixture, so they
     # run after the reboot proof.
     - name: Check what the firewall role wrote
-      ansible.builtin.include_tasks: tasks/verify_firewall.yml
+      ansible.builtin.include_tasks: tasks/verify/firewall.yml
 
     - name: Check what the wireless role wrote
-      ansible.builtin.include_tasks: tasks/verify_wireless.yml
+      ansible.builtin.include_tasks: tasks/verify/wireless.yml

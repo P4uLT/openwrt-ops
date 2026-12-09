@@ -3,10 +3,10 @@
 # section of a skipped pair fails the test.
 
 - name: Put the fixture back before the skip run measures anything
-  ansible.builtin.include_tasks: tasks/wireless_restore.yml
+  ansible.builtin.include_tasks: tasks/verify/wireless_restore.yml
 
 - name: Check nothing is pending before the skip run disturbs the fixture
-  ansible.builtin.include_tasks: tasks/wireless_delta_guard.yml
+  ansible.builtin.include_tasks: tasks/verify/wireless_delta_guard.yml
   vars:
     lab_delta_guard_what: the skip run disturbs the fixture
 
@@ -134,12 +134,12 @@
     # Fingerprint the committed file before the run, so the comparison after it
     # can show that a staging run left the file alone.
     - name: Fingerprint the committed configuration before the skipping run
-      ansible.builtin.include_tasks: tasks/wireless_file_snapshot.yml
+      ansible.builtin.include_tasks: tasks/verify/wireless_file_snapshot.yml
       vars:
         lab_snapshot_slot: before
 
     - name: Fingerprint the committed configuration after the skipping run
-      ansible.builtin.include_tasks: tasks/wireless_file_snapshot.yml
+      ansible.builtin.include_tasks: tasks/verify/wireless_file_snapshot.yml
       vars:
         lab_snapshot_slot: after
 
@@ -148,7 +148,7 @@
     # because the fixture already holds ap, and no skip entry contributes
     # anything because none of them names a section the role can verify.
     - name: Prove exactly what the skipping run changed
-      ansible.builtin.include_tasks: tasks/wireless_delta.yml
+      ansible.builtin.include_tasks: tasks/verify/wireless_delta.yml
       vars:
         lab_delta_what: the skipping run
         lab_delta_expected:
@@ -163,4 +163,4 @@
 
   always:
     - name: Restore the fixture and drop what it left pending
-      ansible.builtin.include_tasks: tasks/wireless_restore.yml
+      ansible.builtin.include_tasks: tasks/verify/wireless_restore.yml

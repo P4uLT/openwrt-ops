@@ -132,7 +132,7 @@
     autocommit: true
 
 - name: Check that the role refuses conflicting reservations before writing
-  ansible.builtin.include_tasks: tasks/verify_dhcp_refusal.yml
+  ansible.builtin.include_tasks: tasks/verify/dhcp_refusal.yml
   loop:
     - { name: lab_camera, mac: '02:00:00:43:00:0b', message: 'Multiple DHCP reservations' }
     - { name: lab_printer, mac: '02:00:00:43:00:0d', message: 'does not have the requested single MAC' }

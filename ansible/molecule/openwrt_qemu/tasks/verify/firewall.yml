@@ -1,7 +1,7 @@
 ---
 # Runs after the reboot proof. These cases move sections around and leave
 # pending UCI changes in /tmp/.uci, so verify.yml must include this file
-# after tasks/verify_reboot.yml.
+# after tasks/verify/reboot.yml.
 
 # Check converge results via UCI. Anonymous zones use @zone[n]; the
 # generated IDs shown by uci -X show are not authored section names.
@@ -167,7 +167,7 @@
         command: commit
 
     - name: Check the refusal for the ambiguous zone
-      ansible.builtin.include_tasks: tasks/firewall_refusal.yml
+      ansible.builtin.include_tasks: tasks/verify/firewall_refusal.yml
       vars:
         lab_case_what: the ambiguous-zone case
         lab_case_refusals:
@@ -189,7 +189,7 @@
         command: commit
 
     - name: Check the refusal for the missing zone
-      ansible.builtin.include_tasks: tasks/firewall_refusal.yml
+      ansible.builtin.include_tasks: tasks/verify/firewall_refusal.yml
       vars:
         lab_case_what: the missing-zone case
         lab_case_refusals:
@@ -200,7 +200,7 @@
 # Put the invalid value last. UCI would delete an empty policy, and
 # validation per write could leave earlier policies changed.
 - name: Refuse a policy value the role cannot write
-  ansible.builtin.include_tasks: tasks/firewall_refusal.yml
+  ansible.builtin.include_tasks: tasks/verify/firewall_refusal.yml
   loop: "{{ lab_firewall_invalid_policies }}"
   loop_control:
     loop_var: lab_invalid

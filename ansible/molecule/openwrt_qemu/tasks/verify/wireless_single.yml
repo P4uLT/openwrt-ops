@@ -3,17 +3,17 @@
 # expected changes on the declared pair.
 
 - name: Put the fixture back before the single-radio run measures anything
-  ansible.builtin.include_tasks: tasks/wireless_restore.yml
+  ansible.builtin.include_tasks: tasks/verify/wireless_restore.yml
 
 - name: Check nothing is pending before the single-radio run disturbs
-  ansible.builtin.include_tasks: tasks/wireless_delta_guard.yml
+  ansible.builtin.include_tasks: tasks/verify/wireless_delta_guard.yml
   vars:
     lab_delta_guard_what: the single-radio run
 
 - name: Converge a single radio and leave the other alone
   block:
     - name: Fingerprint the committed configuration before the single-radio run
-      ansible.builtin.include_tasks: tasks/wireless_file_snapshot.yml
+      ansible.builtin.include_tasks: tasks/verify/wireless_file_snapshot.yml
       vars:
         lab_snapshot_slot: before
 
@@ -38,7 +38,7 @@
         quiet: true
 
     - name: Fingerprint the committed configuration after the single-radio run
-      ansible.builtin.include_tasks: tasks/wireless_file_snapshot.yml
+      ansible.builtin.include_tasks: tasks/verify/wireless_file_snapshot.yml
       vars:
         lab_snapshot_slot: after
 
@@ -47,7 +47,7 @@
     # this entry declares and all four must appear. Nothing on radio0 or
     # guestnet may appear at all.
     - name: Prove exactly what the single-radio run changed
-      ansible.builtin.include_tasks: tasks/wireless_delta.yml
+      ansible.builtin.include_tasks: tasks/verify/wireless_delta.yml
       vars:
         lab_delta_what: the single-radio run
         lab_delta_expected:
@@ -58,19 +58,19 @@
   # Both halves live in one file so a block cannot remember half of it.
   always:
     - name: Restore the fixture and drop what it left pending
-      ansible.builtin.include_tasks: tasks/wireless_restore.yml
+      ansible.builtin.include_tasks: tasks/verify/wireless_restore.yml
 
 # [] must write nothing and skip every UCI lookup. Check the file and
 # delta here; the run log shows whether the probes ran.
 - name: Converge an empty radio list and touch nothing
   block:
     - name: Check nothing is pending before the empty run disturbs the fixture
-      ansible.builtin.include_tasks: tasks/wireless_delta_guard.yml
+      ansible.builtin.include_tasks: tasks/verify/wireless_delta_guard.yml
       vars:
         lab_delta_guard_what: the empty-radio-list run
 
     - name: Fingerprint the committed configuration before the empty run
-      ansible.builtin.include_tasks: tasks/wireless_file_snapshot.yml
+      ansible.builtin.include_tasks: tasks/verify/wireless_file_snapshot.yml
       vars:
         lab_snapshot_slot: before
 
@@ -93,15 +93,15 @@
         quiet: true
 
     - name: Fingerprint the committed configuration after the empty run
-      ansible.builtin.include_tasks: tasks/wireless_file_snapshot.yml
+      ansible.builtin.include_tasks: tasks/verify/wireless_file_snapshot.yml
       vars:
         lab_snapshot_slot: after
 
     - name: Prove the empty run changed nothing
-      ansible.builtin.include_tasks: tasks/wireless_delta.yml
+      ansible.builtin.include_tasks: tasks/verify/wireless_delta.yml
       vars:
         lab_delta_what: the empty-radio-list run
         lab_delta_expected: []
 
     - name: Restore the fixture and drop what it left pending
-      ansible.builtin.include_tasks: tasks/wireless_restore.yml
+      ansible.builtin.include_tasks: tasks/verify/wireless_restore.yml

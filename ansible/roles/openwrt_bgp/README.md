@@ -4,6 +4,14 @@ Configure OpenWrt BGP routing using bird2.
 
 **Prerequisite**: This role requires the `bird2` package to be installed first.
 
+## Status
+
+This role targets no verifiable upstream packaging: no 25.12.6 feed
+package consumes a `bird` UCI config for BGP. bird2, bird3, and frr
+ship native configuration files — bird2 uses `/etc/init.d/bird` and
+`/etc/bird.conf`, not UCI — so the role awaits a contract redesign
+(daemon choice, config format) and does not converge until then.
+
 ## Variables
 
 | Variable | Default | Description |

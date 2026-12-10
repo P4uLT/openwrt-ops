@@ -17,4 +17,4 @@ Neither JSON file is Ansible inventory. The archive is not the separate
 fixture used by root `task backup:audit`.
 
 The [Molecule lab](lab/README.md) uses its own synthetic inputs and a
-generated Podman inventory. It accepts no deployment inventory or backup.
+generated guest inventory. It accepts no deployment inventory or backup.

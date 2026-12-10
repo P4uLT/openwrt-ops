@@ -17,7 +17,7 @@
     section: bird
     option: router_id
     value: "{{ openwrt_bgp_router_id }}"
-  when: openwrt_bgp_enabled and openwrt_bgp_router_id
+  when: openwrt_bgp_enabled | bool and openwrt_bgp_router_id | string | length > 0
   notify: Commit and reload bird
 
 - name: Configure BGP AS number

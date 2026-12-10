@@ -1,7 +1,7 @@
 # Lab boundaries and evidence
 
-Explanation of what each Molecule guest proves, and what stays out of scope.
-The [run guide](README.md) explains how to run the labs; the
+Explanation of what the Molecule guest proves, and what stays out of scope.
+The [run guide](README.md) explains how to run the lab; the
 [file reference](reference.md) maps every file.
 
 ## Why these boundaries
@@ -34,29 +34,6 @@ The serial console is bootstrap-only: one-shot configuration through
 `files/bootstrap_console.py` and the host-key read. All later traffic uses the
 pinned SSH session.
 
-## Podman guest boundary and evidence
-
-Podman runs locally with `--remote=false`, `--pull=never`, and
-`--network=none`. It uses no daemon socket, host mounts, or shared host
-namespaces. The lab trusts the host kernel, runtime, and reviewed local
-user configuration.
-
-The only capability added to the rootless defaults is **NET_RAW**.
-Without it, the pinned dnsmasq 2.93 binary refused startup. Its
-[capability self-check][dnsmasq] requires NET_RAW with UBus enabled.
-The service started without NET_ADMIN. [Pi-hole's container
-guidance][pihole] also distinguishes capabilities by service requirements.
-It does not define this lab's capability set. NET_RAW can act on the
-guest's loopback, but cannot open raw sockets on host interfaces from this
-private network namespace.
-
-The stock OpenWrt 25.12.6 dnsmasq ujail cannot perform its namespace and
-cgroup operations in this guest. At seed time the harness neutralizes only
-the eight dnsmasq jail setup and mount calls. This follows the
-[container image workaround][distrobuilder] discussed in [lxc-ci #586][issue].
-The outer guest remains isolated. The convergence role never edits init
-scripts. Do not copy the seed edit to a router.
-
 ## Scope of the evidence
 
 The QEMU scenario tests the pinned OpenWrt release and five roles:
@@ -86,11 +63,5 @@ only reload case that role can show. It does not prove NTP synchronization
 full time-zone data (the image ships the POSIX fallback only), the BGP role,
 or any router or Pi qualification.
 
-The Podman scenario tests the pinned native userspace path and local DNS.
-It does not qualify ujail confinement, DHCP leases, routing, firewall
-rules, hardware, or production recovery.
-
-[dnsmasq]: https://github.com/imp/dnsmasq/blob/master/src/dnsmasq.c
-[pihole]: https://docs.pi-hole.net/docker/configuration/#note-on-capabilities
-[distrobuilder]: https://github.com/lxc/lxc-ci/blob/a5ed954cf2c52e8148207df59321e8b02525ef75/images/openwrt.yaml#L477
-[issue]: https://github.com/lxc/lxc-ci/issues/586
+The CLI migration path keeps its Go unit tests and the offline `task verify`
+smoke, but no lab exercises `migration apply` end to end anymore.
